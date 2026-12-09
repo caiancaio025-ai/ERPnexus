@@ -105,6 +105,13 @@ const operationalStatusOptions: Array<{ value: WorkOrderStatus; label: string }>
 ];
 
 
+function configuredStatuses(options: WorkflowOption[]) {
+  if (!options.length) return businessStatusOptions;
+  return options.filter(option => option.kind === "status" && option.is_active)
+    .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
+    .map(option => ({ value: option.code, label: textoEmPortugues(option.label) }));
+}
+
 function statusLabel(status: WorkOrderStatus, workflowOptions: WorkflowOption[] = []) {
   if (status === "quote_sent") return "Envio registrado antes do SMTP";
   return textoEmPortugues(workflowOptions.find((item) => item.kind === "status" && item.code === status)?.label
@@ -162,6 +169,7 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
   const [companies, setCompanies] = useState<CompanyProfile[]>([]);
   const [locationConfig, setLocationConfig] = useState<LaboratoryLocationConfig>({ areas: [], racks: [], locations: [] });
   const [company, setCompany] = useState<CompanyCode | "all">("all");
+  const [substatusFilter, setSubstatusFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<WorkOrderStatus | "all">("all");
   const now = new Date();
   const [monthFilter, setMonthFilter] = useState<number | "all">(now.getMonth() + 1);
@@ -172,6 +180,7 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
   const [showInactive, setShowInactive] = useState(false);
   const [page, setPage] = useState(1);
   const [view, setView] = useState<View>(() => new URLSearchParams(window.location.search).get("minhas") === "1" ? "mine" : "orders");
+  const fixedStatus = ["no_repair", "invoiced", "warranty"].includes(view) ? view : null;
   const [locationMap, setLocationMap] = useState<LaboratoryLocationMap | null>(null);
   const [locationMapUpdatedAt, setLocationMapUpdatedAt] = useState<Date | null>(null);
   const [locationFilter, setLocationFilter] = useState<"all" | "occupied" | "free" | "urgent" | "attention" | "critical">("all");
@@ -217,14 +226,11 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
       params.set("year", String(yearFilter));
       if (monthFilter !== "all") params.set("month", String(monthFilter));
     }
-    const effectiveStatus =
-      view === "no_repair" ? "no_repair" :
-      view === "invoiced" ? "invoiced" :
-      view === "warranty" ? "warranty" :
-      statusFilter;
+    const effectiveStatus = fixedStatus ?? statusFilter;
+    if (substatusFilter) params.set("substatus", substatusFilter);
     if (effectiveStatus !== "all") params.set("status", effectiveStatus);
     return params.toString();
-  }, [company, monthFilter, page, search, statusFilter, view, yearFilter, showInactive, canManageQuote]);
+  }, [company, monthFilter, page, search, statusFilter, substatusFilter, fixedStatus, view, yearFilter, showInactive, canManageQuote]);
 
   async function loadMasterData() {
     try {
@@ -598,13 +604,11 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
     } finally { transitionPendingRef.current = false; }
   }
 
-  const primaryStatusOptions = useMemo(() => {
-    const configured = workflowOptions
-      .filter((item) => item.kind === "status" && item.is_active)
-      .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
-      .map((item) => ({ value: item.code, label: textoEmPortugues(item.label) }));
-    return configured.length ? configured : businessStatusOptions;
-  }, [workflowOptions]);
+  const primaryStatusOptions = configuredStatuses(workflowOptions);
+  const filterSteps = operationalStatusOptions.filter(step => !workflowOptions.some(option =>
+    option.kind === "status" && option.code === step.value));
+  const filterFlags = workflowOptions.filter(option => option.kind === "substatus" && option.is_active)
+    .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
 
   async function loadLocationMap(options?: { silent?: boolean }) {
     const silent = options?.silent ?? false;
@@ -700,11 +704,16 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
             {availableYears.map((year) => <option key={year} value={year}>{year}</option>)}
           </select>
           <select value={company} onChange={(e) => { setCompany(e.target.value as CompanyCode | "all"); setPage(1); }}><option value="all">Todas as empresas</option>{companies.map((item) => <option key={item.id} value={item.company_code}>{item.trade_name || item.legal_name}{!item.is_active ? " (inativa)" : ""}</option>)}</select>
-          <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value as WorkOrderStatus | "all"); setPage(1); }}>
+          <select aria-label="Filtrar por status da OS" disabled={Boolean(fixedStatus)} value={fixedStatus ?? statusFilter} onChange={(e) => { setStatusFilter(e.target.value as WorkOrderStatus | "all"); setPage(1); }}>
             <option value="all">Todos os status</option>
             <optgroup label="Status principais">{primaryStatusOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>
-            <optgroup label="Etapas operacionais">{operationalStatusOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>
+            <optgroup label="Etapas operacionais">{filterSteps.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>
           </select>
+          {filterFlags.length > 0 && <select aria-label="Filtrar por substatus da OS" value={substatusFilter}
+            onChange={event => { setSubstatusFilter(event.target.value); setPage(1); }}>
+            <option value="">Todos os substatus</option>
+            {filterFlags.map(option => <option key={option.id} value={option.code}>{option.label}</option>)}
+          </select>}
           {canManageQuote && <label className="lab-include-inactive"><input type="checkbox" checked={showInactive} onChange={(e) => { setShowInactive(e.target.checked); setPage(1); }}/> Mostrar OS inativas</label>}
           <ActionButton variant="secondary" icon={<RefreshCw size={17} />} loading={loading} onClick={() => void load()}>Atualizar</ActionButton>
           <ActionButton icon={<Plus size={18} />} onClick={() => setShowForm(true)}>Nova O.S.</ActionButton>
@@ -1134,12 +1143,11 @@ function OrderDetail({ beforeDeliveryLabel, userId, error, onReload, onSuggestLo
     if (tab === "quote" && quoteSaveRef.current && !await quoteSaveRef.current.saveIfNeeded()) return;
     action();
   }
-  const configuredBusinessStatuses = workflowOptions
-    .filter((item) => item.kind === "status" && item.is_active)
-    .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
-    .map((item) => ({ value: item.code, label: textoEmPortugues(item.label) }));
-  const visibleBusinessStatuses = businessStatusOptions.filter((item) => item.value !== detail.status && item.value !== "quote_sent");
-  const visibleOperationalStatuses = operationalStatusOptions.filter((item) => item.value !== detail.status && item.value !== "quote_sent");
+  const visibleBusinessStatuses = configuredStatuses(workflowOptions)
+    .filter(item => item.value !== detail.status && item.value !== "quote_sent");
+  const visibleOperationalStatuses = operationalStatusOptions.filter(item =>
+    item.value !== detail.status && item.value !== "quote_sent" &&
+    !workflowOptions.some(option => option.kind === "status" && option.code === item.value));
   const substatusOptions = workflowOptions
     .filter((item) => item.kind === "substatus" && item.is_active)
     .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);

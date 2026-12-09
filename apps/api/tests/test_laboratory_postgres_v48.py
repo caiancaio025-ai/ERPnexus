@@ -191,3 +191,30 @@ async def test_quote_email_requires_issue_and_records_only_selected_recipients(p
     assert len(sent) == 1
     assert (await client.get(quotes_url)).json()[0]["emailed_at"]
     assert "quote_sent" in (await client.get(f"/laboratory/work-orders/{order['id']}")).json()["substatuses"]
+
+
+
+@pytest.mark.asyncio
+async def test_os_filters_combine_custom_status_and_active_substatus(postgres_client):
+    client = postgres_client
+    codes = {}
+    for kind in ("status", "substatus"):
+        response = await client.post("/laboratory/workflow-options", json={
+            "kind": kind, "label": f"Conferência {uuid4().hex[:8]}", "sort_order": 80,
+        })
+        assert response.status_code == 201, response.text
+        codes[kind] = response.json()["code"]
+    order = await new_work_order(client)
+    url = f"/laboratory/work-orders/{order['id']}"
+    moved = await client.post(url + "/status", json={"version": order["version"], "status": codes["status"]})
+    assert moved.status_code == 200, moved.text
+    flag_url = url + "/substatuses/" + codes["substatus"]
+    body = {"version": moved.json()["version"], "active": True}
+    flagged = await client.post(flag_url, json=body)
+    assert flagged.status_code == 200, flagged.text
+    filters = {"status": codes["status"], "substatus": codes["substatus"], "search": order["number"]}
+    found = await client.get("/laboratory/work-orders", params=filters)
+    assert found.status_code == 200 and [r["id"] for r in found.json()["items"]] == [order["id"]]
+    removed = await client.post(flag_url, json={"version": flagged.json()["version"], "active": False})
+    assert removed.status_code == 200, removed.text
+    assert (await client.get("/laboratory/work-orders", params=filters)).json()["total"] == 0

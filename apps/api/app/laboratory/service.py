@@ -381,12 +381,17 @@ async def list_work_orders_page(
     opened_before: date | None = None,
     include_inactive: bool = False,
     responsible_user_id: int | None = None,
+    substatus: str | None = None,
 ) -> tuple[list[LaboratoryWorkOrder], int]:
     filters = [] if include_inactive else [LaboratoryWorkOrder.is_inactive.is_(False)]
     if responsible_user_id is not None:
         filters.extend(personal_pending_orders(responsible_user_id))
     if status:
         filters.append(LaboratoryWorkOrder.status == status)
+    if substatus:
+        filters.append(LaboratoryWorkOrder.substatuses.any(
+            (LaboratoryWorkOrderSubstatus.code == substatus) & LaboratoryWorkOrderSubstatus.is_active.is_(True)
+        ))
     if company_code:
         filters.append(LaboratoryWorkOrder.company_code == company_code)
     if opened_from is not None:
