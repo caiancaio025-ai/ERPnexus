@@ -114,7 +114,7 @@ export type WorkOrder = {
   is_inactive: boolean; inactivation_reason: string | null; inactivated_at: string | null;
   storage_location: string | null; status: WorkOrderStatus;
   priority: Priority; reported_defect: string; entry_condition: string | null;
-  accessories_received: string | null; assigned_technician_id: number | null;
+  accessories_received: string | null; assigned_technician_id: number | null; additional_technician_ids: number[];
   opened_at: string; completed_at: string | null; delivered_at: string | null;
   parts_cost: string | null; quoted_value: string | null; approved_value: string | null;
   internal_notes: string | null; customer_notes: string | null; substatuses: string[]; version: number;

@@ -29,8 +29,9 @@ function blocker(items: MaterialRequest[]) {
   return { tone: "info", title: "Pendência de material", detail: "Existe uma solicitação em andamento." };
 }
 
-export function MaterialsPanel({ workOrderId, onInventoryChange }: { workOrderId: number; onInventoryChange?:()=>Promise<void>|void }) {
+export function MaterialsPanel({ workOrderId, onInventoryChange, arrivalsOnly = false }: { workOrderId: number; arrivalsOnly?: boolean; onInventoryChange?:()=>Promise<void>|void }) {
   const navigate = useNavigate();
+  const [loaded, setLoaded] = useState(false);
   const [items, setItems] = useState<MaterialRequest[]>([]);
   const [itemName, setItemName] = useState("");
   const [quantity, setQuantity] = useState("1");
@@ -46,13 +47,16 @@ export function MaterialsPanel({ workOrderId, onInventoryChange }: { workOrderId
 
   async function load() {
     try {
+      setError("");
       setItems(await apiClient.get<MaterialRequest[]>(`/laboratory/work-orders/${workOrderId}/materials`));
+      setLoaded(true);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Falha ao carregar materiais.");
     }
   }
 
   useEffect(() => {
+    setLoaded(false);
     setStockTarget(emptyStockDestination);
     void load();
     void apiClient.get<{ company_code: string }>(`/laboratory/work-orders/${workOrderId}`).then(order => setCompanyCode(order.company_code)).catch(() => setCompanyCode(""));
@@ -71,11 +75,27 @@ export function MaterialsPanel({ workOrderId, onInventoryChange }: { workOrderId
       });
       setItemName(""); setQuantity("1"); setTechnicalNote(""); setSuggestedLink(""); setPriority("normal"); setStockTarget(emptyStockDestination);
       await load();
+      await onInventoryChange?.();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Não foi possível criar a solicitação.");
     } finally { setSaving(false); }
   }
 
+  if (arrivalsOnly) {
+    const active = items.filter(item => !["cancelled", "rejected"].includes(item.status));
+    const arrived = active.filter(item => ["received", "delivered_to_lab"].includes(item.status));
+    return <section className="lab-materials">
+      <div className="lab-material-blocker"><strong>{loaded ? `Peças recebidas · ${arrived.length} de ${active.length} solicitações ativas` : error ? "Recebimentos indisponíveis" : "Carregando recebimentos…"}</strong>
+        <button type="button" onClick={() => { void load(); void onInventoryChange?.(); }}>Atualizar</button></div>
+      {error && <p role="alert">{error}</p>}
+      <div className="lab-material-list">{items.map(item => <article key={item.id}>
+        <div className="lab-material-main"><strong>{item.item_name}</strong><span>{item.quantity} un. · {item.code}</span></div>
+        <div className="lab-material-meta"><strong>{statusLabels[item.status]}</strong>
+          {item.received_at && <small>Recebido em {new Date(item.received_at).toLocaleDateString("pt-BR")}</small>}</div>
+      </article>)}</div>
+      {loaded && !items.length && !error && <p>Nenhuma peça solicitada para esta OS.</p>}
+    </section>;
+  }
   return <div className="lab-materials lab-materials-v7">
     <div className={`lab-material-blocker ${currentBlocker.tone}`}>
       <div><strong>{currentBlocker.title}</strong><span>{currentBlocker.detail}</span></div>

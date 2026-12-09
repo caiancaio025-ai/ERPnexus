@@ -58,6 +58,7 @@ class TechnicianInput(BaseModel):
 
 
 class TechnicianUpdate(BaseModel):
+    user_id: int | None = None
     name: str = Field(min_length=1, max_length=160)
     specialty: str | None = None
     phone: str | None = None
@@ -113,6 +114,7 @@ class WorkOrderInput(BaseModel):
     warranty_exit_invoice_access_key_2: str | None = None
     warranty_exit_invoice_access_key_3: str | None = None
     storage_location: str | None = None
+    additional_technician_ids: list[int] = Field(default_factory=list)
     assigned_technician_id: int | None = Field(default=None, ge=1)
     priority: LaboratoryPriority = "normal"
     reported_defect: str = Field(min_length=1)
@@ -279,6 +281,7 @@ class WorkOrderOutput(BaseModel):
     reported_defect: str
     entry_condition: str | None
     accessories_received: str | None
+    additional_technician_ids: list[int] = Field(default_factory=list)
     assigned_technician_id: int | None
     opened_at: date
     completed_at: datetime | None

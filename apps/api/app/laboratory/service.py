@@ -11,6 +11,7 @@ from app.laboratory.models import (
     LaboratoryLocation,
     LaboratoryLocationHistory,
     LaboratoryRack,
+    LaboratoryTechnician,
     LaboratoryWorkOrder,
     LaboratoryWorkOrderSubstatus,
 )
@@ -358,6 +359,16 @@ async def find_or_create_equipment(
     return equipment
 
 
+def personal_pending_orders(user_id: int):
+    linked = LaboratoryTechnician.user_id == user_id
+    return (
+        LaboratoryWorkOrder.is_inactive.is_(False),
+        LaboratoryWorkOrder.is_cancelled.is_(False),
+        LaboratoryWorkOrder.status.notin_(TERMINAL_STATUSES | {"completed", "awaiting_pickup"}),
+        or_(LaboratoryWorkOrder.technician.has(linked), LaboratoryWorkOrder.additional_technicians.any(linked)),
+    )
+
+
 async def list_work_orders_page(
     db: AsyncSession,
     *,
@@ -369,8 +380,11 @@ async def list_work_orders_page(
     opened_from: date | None = None,
     opened_before: date | None = None,
     include_inactive: bool = False,
+    responsible_user_id: int | None = None,
 ) -> tuple[list[LaboratoryWorkOrder], int]:
     filters = [] if include_inactive else [LaboratoryWorkOrder.is_inactive.is_(False)]
+    if responsible_user_id is not None:
+        filters.extend(personal_pending_orders(responsible_user_id))
     if status:
         filters.append(LaboratoryWorkOrder.status == status)
     if company_code:

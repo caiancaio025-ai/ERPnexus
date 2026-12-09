@@ -3,7 +3,7 @@ export const statusEmPortugues: Record<string, string> = {
   received: "Recebido", awaiting_analysis: "Aguardando análise", under_analysis: "Analisado",
   in_analysis: "Analisado", awaiting_quote: "Aguardando orçamento", quote_sent: "Orçamento enviado",
   awaiting_approval: "Aguardando aprovação", approved: "Aprovado", rejected: "Reprovado",
-  awaiting_parts: "Aguardando peças", in_repair: "Em manutenção", in_testing: "Em testes",
+  awaiting_parts: "Ag. peça", awaiting_repair: "Ag. Reparo", in_repair: "Em manutenção", in_testing: "Em testes",
   completed: "Concluído", awaiting_pickup: "Aguardando retirada", delivered: "Entregue",
   warranty: "Garantia", invoiced: "Faturado", cancelled: "Cancelado", no_repair: "Sem conserto",
   pending: "Pendente", open: "Aberto", closed: "Fechado", issued: "Emitido",
@@ -32,7 +32,7 @@ export function textoEmPortugues(texto: string | null | undefined): string {
     const codigo = match.toLowerCase().replace(/[\s-]+/g, "_");
     return statusEmPortugues[codigo] ?? match;
   });
-  return saida.replace(/\b(received|awaiting_analysis|under_analysis|in_analysis|awaiting_quote|quote_sent|awaiting_approval|approved|rejected|awaiting_parts|in_repair|in_testing|completed|awaiting_pickup|delivered|warranty|invoiced|cancelled|no_repair|pending|draft|in_progress)\b/gi,
+  return saida.replace(/\b(received|awaiting_analysis|under_analysis|in_analysis|awaiting_quote|quote_sent|awaiting_approval|approved|rejected|awaiting_parts|awaiting_repair|in_repair|in_testing|completed|awaiting_pickup|delivered|warranty|invoiced|cancelled|no_repair|pending|draft|in_progress)\b/gi,
     (match) => statusEmPortugues[match.toLowerCase()] ?? match);
 }
 

@@ -9,8 +9,8 @@ router = APIRouter()
 @router.get("/version")
 def version(response: Response) -> dict[str, str]:
     response.headers["Cache-Control"] = "no-store"
-    return {"version": "48", "release_date": "2026-11-26", "name": "SENTICO",
-            "revision": "v48-20261126-faturamento-estoque", "schema_revision": "20261126_04"}
+    return {"version": "49", "release_date": "2026-12-09", "name": "SENTICO",
+            "revision": "v49-20261209-laboratorio", "schema_revision": "20261209_01"}
 
 
 class Health(BaseModel):

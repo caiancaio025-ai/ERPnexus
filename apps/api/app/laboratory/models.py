@@ -3,6 +3,8 @@ from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
+    Column,
+    Table,
     CheckConstraint,
     Date,
     DateTime,
@@ -190,6 +192,13 @@ class LaboratoryEquipment(Base):
     )
 
 
+work_order_team = Table(
+    "laboratory_work_order_team", Base.metadata,
+    Column("work_order_id", ForeignKey("laboratory_work_orders.id", ondelete="CASCADE"), primary_key=True),
+    Column("technician_id", ForeignKey("laboratory_technicians.id"), primary_key=True, index=True),
+)
+
+
 class LaboratoryWorkOrder(Base):
     __tablename__ = "laboratory_work_orders"
 
@@ -257,6 +266,14 @@ class LaboratoryWorkOrder(Base):
     )
 
     equipment: Mapped[LaboratoryEquipment] = relationship(lazy="joined")
+    additional_technicians: Mapped[list[LaboratoryTechnician]] = relationship(
+        secondary=work_order_team, lazy="selectin", order_by=LaboratoryTechnician.id,
+    )
+
+    @property
+    def additional_technician_ids(self) -> list[int]:
+        return [member.id for member in self.additional_technicians]
+
     technician: Mapped[LaboratoryTechnician | None] = relationship(lazy="joined")
     history: Mapped[list["LaboratoryStatusHistory"]] = relationship(
         cascade="all, delete-orphan", lazy="selectin", order_by="LaboratoryStatusHistory.created_at"

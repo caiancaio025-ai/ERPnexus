@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Atualizacao V48 com migracao incremental ensaiada e volumes existentes.
+# Atualizacao V49 com migracao incremental ensaiada e volumes existentes.
 set -Eeuo pipefail
 umask 077
 
@@ -25,10 +25,11 @@ BASE_REVISION=20261123_02
 RECEIPT_REVISION=20261126_01
 GROUPED_QUOTES_REVISION=20261126_02
 FINANCE_REVISION=20261126_03
-REVISION=20261126_04
-RELEASE=v48-20261126-faturamento-estoque
+INVENTORY_DETAILS_REVISION=20261126_04
+REVISION=20261209_01
+RELEASE=v49-20261209-laboratorio
 supported_revision() {
-    case "$1" in "$BASE_REVISION"|"$RECEIPT_REVISION"|"$GROUPED_QUOTES_REVISION"|"$FINANCE_REVISION"|"$REVISION") return 0;; *) return 1;; esac
+    case "$1" in "$BASE_REVISION"|"$RECEIPT_REVISION"|"$GROUPED_QUOTES_REVISION"|"$FINANCE_REVISION"|"$INVENTORY_DETAILS_REVISION"|"$REVISION") return 0;; *) return 1;; esac
 }
 BACKUP_ROOT=${SENTICO_BACKUP_ROOT:-/root/backups-sentico}
 LOCK_FILE=${SENTICO_LOCK_FILE:-/run/lock/sentico-green-deploy.lock}
@@ -102,10 +103,10 @@ DB_USER=$(docker exec "$DB" printenv POSTGRES_USER)
 [[ -n $DB_IP && -n $DB_NAME && -n $DB_USER ]] || fail 'identidade do banco incompleta.'
 
 mkdir -p -- "$BACKUP_ROOT"
-B=$(mktemp -d "$BACKUP_ROOT/v48-${COMMIT:0:12}-XXXXXXXX")
+B=$(mktemp -d "$BACKUP_ROOT/v49-${COMMIT:0:12}-XXXXXXXX")
 chmod 700 "$B"
 # Uma segunda execucao nunca sobrescreve a tag usada pelos containers anteriores.
-NEW_TAG="v48-${COMMIT:0:12}-${B##*-}"
+NEW_TAG="v49-${COMMIT:0:12}-${B##*-}"
 ROLLBACK_TAG="rollback-$(basename -- "$B")"
 PROBE="$P-preflight-$(basename -- "$B")"
 COPY_DB="$P-copy-$(basename -- "$B")"
@@ -233,7 +234,7 @@ finish() {
     if [[ -n $tag_tmp && -f $tag_tmp ]]; then rm -f -- "$tag_tmp"; fi
     if ((rc != 0 && !completed)); then
         if ((maintenance_active || api_stopped || config_touched || switch_attempted)); then recover; fi
-        printf 'ATUALIZACAO_V48=INTERROMPIDA\nREGISTROS=%s\n' "$B" >&2
+        printf 'ATUALIZACAO_V49=INTERROMPIDA\nREGISTROS=%s\n' "$B" >&2
     fi
     record_revision || true
     exit "$rc"
@@ -271,14 +272,14 @@ docker exec -i "$GATEWAY" caddy validate --config - < "$B/gateway.manutencao.jso
 curl -fsS --max-time 15 -H "Host: $HOST" "$INTERNAL_URL/api/health/ready" > "$B/ready.anterior.json"
 python3 "$HELPER" json-field "$B/ready.anterior.json" status ok
 
-info '[2/6] Construindo as imagens V48 enquanto a versao atual continua disponivel.'
+info '[2/6] Construindo as imagens V49 enquanto a versao atual continua disponivel.'
 TAG="$NEW_TAG" "${C[@]}" build api web > "$B/build.log" 2>&1 || fail "falha na compilacao; consulte $B/build.log."
 NEW_API_ID=$(docker image inspect --format '{{.Id}}' "sentico-green-api:$NEW_TAG")
 NEW_WEB_ID=$(docker image inspect --format '{{.Id}}' "sentico-green-web:$NEW_TAG")
 probe_created=1
 # Sem --service-ports e sem --use-aliases: a API de conferência nao recebe trafego dos usuarios.
 TAG="$NEW_TAG" "${C[@]}" run -d --no-deps --name "$PROBE" -e 'PGOPTIONS=-c default_transaction_read_only=on' api >> "$B/preflight.log" 2>&1
-wait_api "$PROBE" 48 || fail 'a nova imagem nao confirmou API V48 e banco disponivel.'
+wait_api "$PROBE" 49 || fail 'a nova imagem nao confirmou API V49 e banco disponivel.'
 docker exec -i "$PROBE" python - probe-db "$DB_IP" "$DB_NAME" "$DB_USER" "$PREVIOUS_REVISION" < "$HELPER" >> "$B/preflight.log" 2>&1 || fail 'a nova API nao confirmou o mesmo banco em modo somente leitura.'
 docker exec -i "$PROBE" python - probe-uploads < "$HELPER" >> "$B/preflight.log" 2>&1 || fail 'a nova imagem nao possui acesso correto aos uploads; permissoes foram preservadas.'
 docker rm -f "$PROBE" >> "$B/preflight.log" 2>&1
@@ -322,7 +323,7 @@ docker exec -i "$DB" pg_restore --no-owner --no-privileges --file=/dev/null < "$
 docker run --rm --network none --read-only --mount "type=volume,src=$UPLOADS_VOLUME,dst=/uploads,readonly" --entrypoint tar "$PG_IMAGE" -czf - -C /uploads . > "$B/uploads.tar.gz" 2>> "$B/backup.log"
 tar -tzf "$B/uploads.tar.gz" > "$B/uploads-inventario.txt"
 (cd "$B" && sha256sum banco.dump uploads.tar.gz > SHA256SUMS && sha256sum -c SHA256SUMS) >> "$B/backup.log"
-printf 'COMMIT=%s\nAPI_ANTERIOR=%s\nWEB_ANTERIOR=%s\nAPI_V48=%s\nWEB_V48=%s\nTAG_RETORNO=%s\nDB_CONTAINER=%s\nREVISAO_ANTERIOR=%s\nREVISAO_ALVO=%s\n' "$COMMIT" "$OLD_API_ID" "$OLD_WEB_ID" "$NEW_API_ID" "$NEW_WEB_ID" "$ROLLBACK_TAG" "$DB_ID" "$PREVIOUS_REVISION" "$REVISION" > "$B/imagens-e-revisao.txt"
+printf 'COMMIT=%s\nAPI_ANTERIOR=%s\nWEB_ANTERIOR=%s\nAPI_V49=%s\nWEB_V49=%s\nTAG_RETORNO=%s\nDB_CONTAINER=%s\nREVISAO_ANTERIOR=%s\nREVISAO_ALVO=%s\n' "$COMMIT" "$OLD_API_ID" "$OLD_WEB_ID" "$NEW_API_ID" "$NEW_WEB_ID" "$ROLLBACK_TAG" "$DB_ID" "$PREVIOUS_REVISION" "$REVISION" > "$B/imagens-e-revisao.txt"
 
 info '[4/6] Ensaiando a migracao em copia isolada antes de atualizar o banco existente.'
 [[ $(revision) == "$PREVIOUS_REVISION" && $(inspect '{{.Id}}' "$DB") == "$DB_ID" ]] || fail 'o banco mudou durante o backup.'
@@ -379,10 +380,10 @@ mv -f -- "$tag_tmp" "$TAG_FILE"
 tag_tmp=''
 switch_attempted=1
 TAG="$NEW_TAG" "${C[@]}" up -d --no-deps --no-build --pull never api web > "$B/troca.log" 2>&1
-[[ $(inspect '{{.Image}}' "$API") == "$NEW_API_ID" && $(inspect '{{.Image}}' "$WEB") == "$NEW_WEB_ID" ]] || fail 'os containers nao iniciaram com as imagens V48 construidas.'
+[[ $(inspect '{{.Image}}' "$API") == "$NEW_API_ID" && $(inspect '{{.Image}}' "$WEB") == "$NEW_WEB_ID" ]] || fail 'os containers nao iniciaram com as imagens V49 construidas.'
 [[ $(inspect '{{.Id}}' "$DB") == "$DB_ID" && $(inspect '{{.Id}}' "$GATEWAY") == "$GATEWAY_ID" ]] || fail 'o container do banco ou gateway mudou inesperadamente.'
 [[ $(revision) == "$REVISION" ]] || fail 'a revisao do banco mudou inesperadamente.'
-wait_api "$API" 48 || fail 'a API V48 nao ficou pronta apos a troca.'
+wait_api "$API" 49 || fail 'a API V49 nao ficou pronta apos a troca.'
 docker exec -i "$API" python - probe-uploads < "$HELPER" >> "$B/preflight.log" 2>&1 || fail 'falha de acesso aos uploads na API atualizada.'
 
 info '[5/6] Conferindo API, interface e arquivos pelo gateway antes de liberar o acesso.'
@@ -395,12 +396,12 @@ for ((attempt=0; attempt<ATTEMPTS; attempt++)); do
 done
 gateway_get /api/health/ready "$B/ready.v48.json"
 python3 "$HELPER" json-field "$B/ready.v48.json" status ok
-gateway_get /api/health/version "$B/version.v48.json"
-python3 "$HELPER" json-field "$B/version.v48.json" version 48
-python3 "$HELPER" json-field "$B/version.v48.json" revision "$RELEASE"
+gateway_get /api/health/version "$B/version.v49.json"
+python3 "$HELPER" json-field "$B/version.v49.json" version 49
+python3 "$HELPER" json-field "$B/version.v49.json" revision "$RELEASE"
 docker exec "$WEB" cat /srv/index.html > "$B/index.esperado.html"
 gateway_get / "$B/index.recebido.html"
-cmp -s "$B/index.esperado.html" "$B/index.recebido.html" || fail 'a interface servida difere da imagem V48.'
+cmp -s "$B/index.esperado.html" "$B/index.recebido.html" || fail 'a interface servida difere da imagem V49.'
 python3 "$HELPER" assets "$B/index.esperado.html" > "$B/assets.txt"
 while IFS= read -r asset; do
     expected=$(docker exec "$WEB" sha256sum "/srv$asset")
@@ -411,19 +412,19 @@ while IFS= read -r asset; do
 done < "$B/assets.txt"
 restore_gateway
 curl -fsS --max-time 15 -H "Host: $HOST" "$INTERNAL_URL/api/health/version" > "$B/version.liberada.json"
-python3 "$HELPER" json-field "$B/version.liberada.json" version 48
+python3 "$HELPER" json-field "$B/version.liberada.json" version 49
 python3 "$HELPER" json-field "$B/version.liberada.json" revision "$RELEASE"
 completed=1
 api_stopped=0
 
 info '[6/6] Conferindo o dominio publico.'
 if curl -fsS --max-time 20 "https://$HOST/api/health/version" -o "$B/version.publica.json" &&
-   python3 "$HELPER" json-field "$B/version.publica.json" version 48 &&
+   python3 "$HELPER" json-field "$B/version.publica.json" version 49 &&
    python3 "$HELPER" json-field "$B/version.publica.json" revision "$RELEASE" &&
    curl -fsS --max-time 20 "https://$HOST/" -o "$B/index.publico.html" &&
    cmp -s "$B/index.esperado.html" "$B/index.publico.html"; then
-    printf 'SENTICO_V48_ATUALIZADO=OK\nCOMMIT=%s\nREVISAO=%s\nTAG=%s\nBACKUP=%s\nSITE=https://%s/\n' "$COMMIT" "$RELEASE" "$NEW_TAG" "$B" "$HOST" | tee "$B/resultado.txt"
+    printf 'SENTICO_V49_ATUALIZADO=OK\nCOMMIT=%s\nREVISAO=%s\nTAG=%s\nBACKUP=%s\nSITE=https://%s/\n' "$COMMIT" "$RELEASE" "$NEW_TAG" "$B" "$HOST" | tee "$B/resultado.txt"
 else
-    printf 'V48_INTERNA=OK\nACESSO_PUBLICO=NAO_CONFIRMADO\nBACKUP=%s\nA nova versao esta ativa no gateway interno; confira o proxy externo/DNS.\n' "$B" | tee "$B/resultado.txt" >&2
+    printf 'V49_INTERNA=OK\nACESSO_PUBLICO=NAO_CONFIRMADO\nBACKUP=%s\nA nova versao esta ativa no gateway interno; confira o proxy externo/DNS.\n' "$B" | tee "$B/resultado.txt" >&2
     exit 2
 fi

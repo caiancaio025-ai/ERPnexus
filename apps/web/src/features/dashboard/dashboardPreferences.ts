@@ -22,7 +22,7 @@ const alertAreaByKey: Record<string, DashboardArea> = {
   unread_notifications: "notificacoes",
   delayed_purchases: "compras", purchases_due_soon: "compras", requests_buy: "compras",
   delayed_invoices: "financeiro", finance_overdue: "financeiro", pending_finance: "financeiro",
-  active_work_orders: "laboratorio", lab_entries: "laboratorio", lab_approved: "laboratorio", monthly_equipment: "laboratorio",
+  my_equipment: "laboratorio", active_work_orders: "laboratorio", lab_entries: "laboratorio", lab_approved: "laboratorio", monthly_equipment: "laboratorio",
   quotes_pending: "orcamentos",
 };
 
