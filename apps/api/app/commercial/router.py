@@ -228,7 +228,7 @@ async def _quote_output(db: AsyncSession, quote: CommercialQuote, user: User) ->
         id=quote.id, quote_number=quote.quote_number or f"COM-{quote.id:06d}", quote_type=quote.quote_type,
         company_code=quote.company_code, customer_id=quote.customer_id, customer_name=customer.legal_name if customer else "Cliente removido",
         revision=quote.revision, status=quote.status, issue_date=quote.issue_date, valid_until=quote.valid_until, title=quote.title,
-        intro_text=quote.intro_text, notes=quote.notes, payment_terms=quote.payment_terms, delivery_terms=quote.delivery_terms,
+        intro_text=quote.intro_text, notes=quote.notes, emailed_at=quote.emailed_at, payment_terms_fixed=quote.payment_terms_fixed, payment_terms=quote.payment_terms, delivery_terms=quote.delivery_terms,
         warranty_terms=quote.warranty_terms, rental_terms=quote.rental_terms, preventive_scope=quote.preventive_scope, exclusions=quote.exclusions,
         total=float(quote.total) if show_values else None, issued_at=quote.issued_at, created_at=quote.created_at, updated_at=quote.updated_at,
         items=[QuoteItemOutput(id=i.id, equipment_id=i.equipment_id, description=i.description, manufacturer=i.manufacturer, model=i.model, power=i.power, voltage=i.voltage, serial_number=i.serial_number, quantity=float(i.quantity), unit=i.unit, unit_price=float(i.unit_price) if show_values else None, discount_pct=float(i.discount_pct), rental_period_count=i.rental_period_count, rental_period_unit=i.rental_period_unit, line_total=float(i.line_total) if show_values else None, sort_order=i.sort_order) for i in items],
@@ -511,7 +511,7 @@ async def list_quotes(user:CurrentUser,db:DbSession,quote_type:str|None=Query(de
         result.append(CommercialQuoteOutput(
             id=quote.id, quote_number=quote.quote_number or f"COM-{quote.id:06d}", quote_type=quote.quote_type, company_code=quote.company_code,
             customer_id=quote.customer_id, customer_name=customer.legal_name if customer else "Cliente removido", revision=quote.revision, status=quote.status,
-            issue_date=quote.issue_date, valid_until=quote.valid_until, title=quote.title, intro_text=quote.intro_text, notes=quote.notes, payment_terms=quote.payment_terms,
+            issue_date=quote.issue_date, valid_until=quote.valid_until, title=quote.title, intro_text=quote.intro_text, notes=quote.notes, emailed_at=quote.emailed_at, payment_terms_fixed=quote.payment_terms_fixed, payment_terms=quote.payment_terms,
             delivery_terms=quote.delivery_terms, warranty_terms=quote.warranty_terms, rental_terms=quote.rental_terms, preventive_scope=quote.preventive_scope, exclusions=quote.exclusions,
             total=float(quote.total) if show_values else None, issued_at=quote.issued_at, created_at=quote.created_at, updated_at=quote.updated_at,
             items=[QuoteItemOutput(id=i.id,equipment_id=i.equipment_id,description=i.description,manufacturer=i.manufacturer,model=i.model,power=i.power,voltage=i.voltage,serial_number=i.serial_number,quantity=float(i.quantity),unit=i.unit,unit_price=float(i.unit_price) if show_values else None,discount_pct=float(i.discount_pct),rental_period_count=i.rental_period_count,rental_period_unit=i.rental_period_unit,line_total=float(i.line_total) if show_values else None,sort_order=i.sort_order) for i in items_by_quote.get(quote.id,[])],
@@ -524,7 +524,10 @@ async def create_quote(payload:CommercialQuoteInput,user:CurrentUser,db:DbSessio
     _require_quote(user)
     customer=await db.get(LaboratoryCustomer,payload.customer_id)
     if not customer or not customer.is_active: raise HTTPException(404,"Cliente não encontrado.")
-    data=payload.model_dump(exclude={"items"}); quote=CommercialQuote(**data,created_by=user.id,status="draft",revision=0,total=0); db.add(quote); await db.flush(); quote.quote_number=f"COM-{quote.id:06d}"; await _replace_items(db,quote,payload); await notify_activity(db, actor=user, activity_module="orcamentos", action="commercial_quote_created",
+    data = payload.model_dump(exclude={"items"})
+    data["payment_terms_fixed"] = bool(customer.quote_payment_terms)
+    data["payment_terms"] = customer.quote_payment_terms or payload.payment_terms
+    quote=CommercialQuote(**data,created_by=user.id,status="draft",revision=0,total=0); db.add(quote); await db.flush(); quote.quote_number=f"COM-{quote.id:06d}"; await _replace_items(db,quote,payload); await notify_activity(db, actor=user, activity_module="orcamentos", action="commercial_quote_created",
         title=f"Orçamento comercial criado · {quote.quote_number}", message=f"{user.name} criou o orçamento para {customer.legal_name}.",
         target=f"/comercial?quote={quote.id}", entity_type="commercial_quote", entity_id=quote.id)
     await db.commit(); await db.refresh(quote); return await _quote_output(db,quote,user)
@@ -534,6 +537,14 @@ async def create_quote(payload:CommercialQuoteInput,user:CurrentUser,db:DbSessio
 async def update_quote(quote_id:int,payload:CommercialQuoteInput,user:CurrentUser,db:DbSession):
     _require_quote(user); quote=await _quote_or_404(db,quote_id,for_update=True)
     if quote.status!="draft": raise HTTPException(409,"Somente rascunhos podem ser editados. Crie uma revisão formal para alterar um orçamento emitido.")
+    if payload.customer_id != quote.customer_id:
+        customer = await db.get(LaboratoryCustomer, payload.customer_id)
+        if not customer or not customer.is_active:
+            raise HTTPException(404, "Cliente não encontrado.")
+        quote.payment_terms_fixed = bool(customer.quote_payment_terms)
+        payload.payment_terms = customer.quote_payment_terms or payload.payment_terms
+    elif quote.payment_terms_fixed:
+        payload.payment_terms = quote.payment_terms
     for k,v in payload.model_dump(exclude={"items"}).items(): setattr(quote,k,v)
     await _replace_items(db,quote,payload); await notify_activity(db, actor=user, activity_module="orcamentos", action="commercial_quote_updated",
         title=f"Orçamento comercial atualizado · {quote.quote_number}", message=f"{user.name} editou este orçamento comercial.",
@@ -549,6 +560,8 @@ async def issue_quote(quote_id:int,user:CurrentUser,db:DbSession):
     quote.status="issued"; quote.revision=max(1,quote.revision or 0); quote.issued_at=datetime.now(timezone.utc); await notify_activity(db, actor=user, activity_module="orcamentos", action="commercial_quote_issued",
         title=f"Orçamento comercial emitido · {quote.quote_number}", message=f"{user.name} emitiu o orçamento comercial.",
         target=f"/comercial?quote={quote.id}", entity_type="commercial_quote", entity_id=quote.id)
+    await db.flush()
+    quote.issued_pdf = (await quote_pdf(quote_id, user, db)).body
     await db.commit(); await db.refresh(quote); return await _quote_output(db,quote,user)
 
 
@@ -578,7 +591,7 @@ async def revise_quote(quote_id:int,user:CurrentUser,db:DbSession):
         return await _quote_output(db, existing_draft, user)
     next_revision = max((row.revision for row in family), default=source.revision) + 1
     source_items=list((await db.scalars(select(CommercialQuoteItem).where(CommercialQuoteItem.quote_id==source.id).order_by(CommercialQuoteItem.sort_order))).all())
-    data={c.name:getattr(source,c.name) for c in CommercialQuote.__table__.columns if c.name not in {"id","quote_number","revision","status","issued_at","created_at","updated_at","created_by"}}
+    data={c.name:getattr(source,c.name) for c in CommercialQuote.__table__.columns if c.name not in {"email_history","emailed_at","issued_pdf","id","quote_number","revision","status","issued_at","created_at","updated_at","created_by"}}
     copy=CommercialQuote(**data,quote_number=source.quote_number,revision=next_revision,status="draft",issued_at=None,created_by=user.id); db.add(copy); await db.flush()
     for item in source_items:
         vals={c.name:getattr(item,c.name) for c in CommercialQuoteItem.__table__.columns if c.name not in {"id","quote_id"}}; db.add(CommercialQuoteItem(quote_id=copy.id,**vals))
@@ -612,6 +625,10 @@ async def set_quote_status(quote_id:int,payload:QuoteStatusInput,user:CurrentUse
 @router.get("/quotes/{quote_id}/pdf")
 async def quote_pdf(quote_id:int,user:CurrentUser,db:DbSession):
     quote=await _quote_or_404(db,quote_id); customer=await db.get(LaboratoryCustomer,quote.customer_id); company=await db.scalar(select(CommercialCompanyProfile).where(CommercialCompanyProfile.company_code==quote.company_code,CommercialCompanyProfile.is_active.is_(True)))
+    if quote.issued_at and _quote_allowed(user):
+        stored = await db.scalar(select(CommercialQuote.issued_pdf).where(CommercialQuote.id == quote_id))
+        if stored:
+            return Response(stored, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{quote.quote_number}.pdf"'})
     items=list((await db.scalars(select(CommercialQuoteItem).where(CommercialQuoteItem.quote_id==quote.id).order_by(CommercialQuoteItem.sort_order))).all())
     pdf=await asyncio.to_thread(commercial_quote_pdf,quote=quote,company=company,customer=customer,items=items,show_values=_quote_allowed(user))
     return Response(content=pdf,media_type="application/pdf",headers={"Content-Disposition":f'inline; filename="{quote.quote_number}.pdf"'})

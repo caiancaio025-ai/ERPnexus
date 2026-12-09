@@ -30,7 +30,6 @@ from app.laboratory.models import (
 )
 from app.laboratory.router import (
     _company_snapshot_payload, _require_quote_permission,
-    _set_work_order_substatus, _workflow_option_by_code,
 )
 from app.notifications.events import work_order_activity
 
@@ -95,7 +94,7 @@ def _output(quote, orders=None, *, customer_name=None):
     if quote.document_snapshot is not None:
         # As identidades e os valores da revisão emitida não acompanham edições
         # posteriores da OS, do equipamento, do cliente ou da empresa emissora.
-        return GroupedQuoteOutput.model_validate(quote.document_snapshot["quote"])
+        return GroupedQuoteOutput.model_validate({**quote.document_snapshot["quote"], "emailed_at": quote.emailed_at})
     orders = orders or {}
     members = []
     for member in quote.work_orders:
@@ -108,7 +107,7 @@ def _output(quote, orders=None, *, customer_name=None):
             "opened_at": order.opened_at, "entry_invoice": order.entry_invoice, "version": order.version,
             "subtotal": member.subtotal, "discount_amount": member.discount_amount, "total": member.total,
         })
-    return GroupedQuoteOutput(**quote.content, id=quote.id, group_id=quote.group_id,
+    return GroupedQuoteOutput(**quote.content, emailed_at=quote.emailed_at, payment_terms_fixed=quote.group.payment_terms_fixed, id=quote.id, group_id=quote.group_id,
         code=quote.group.code, revision=quote.revision, status=quote.status, version=quote.version,
         company_code=quote.group.company_code, customer_id=quote.group.customer_id,
         customer_name=customer_name or quote.group.customer_name,
@@ -204,11 +203,13 @@ async def create_grouped_quote(payload: GroupedQuoteCreate, user: User = CURRENT
         return await _live_output(db, await _locked_quote(db, original_id, write=False))
     orders, customer, _company = await _validate_members(db, payload.work_order_ids, lock=True)
     terms = GroupedQuoteTerms.model_validate(payload.model_dump())
+    if customer.quote_payment_terms:
+        terms.payment_terms = customer.quote_payment_terms
     items = payload.items or [GroupedQuoteItemInput(work_order_id=key, description="SERVIÇO DE MANUTENÇÃO E REPARO",
                              quantity=Decimal("1"), unit_value=orders[key].quoted_value or Decimal("0"))
                              for key in payload.work_order_ids]
     group = LaboratoryQuoteGroup(code=f"OC-TMP-{uuid4().hex}", company_code=customer.company_code,
-        customer_id=customer.id, customer_name=customer.legal_name, creation_key=idempotency_key,
+        customer_id=customer.id, customer_name=customer.legal_name, payment_terms_fixed=bool(customer.quote_payment_terms), creation_key=idempotency_key,
         creation_fingerprint=fingerprint, created_by=user.id)
     db.add(group)
     await db.flush()
@@ -266,6 +267,8 @@ async def update_grouped_quote(quote_id: int, payload: GroupedQuoteUpdate, user:
     _draft_version(quote, payload.version)
     orders, customer, _company = await _validate_members(db, payload.work_order_ids, group=quote.group, lock=True)
     supplied = payload.model_dump(mode="json", include=set(GroupedQuoteTerms.model_fields) & payload.model_fields_set)
+    if quote.group.payment_terms_fixed:
+        supplied["payment_terms"] = quote.content["payment_terms"]
     try:
         terms = GroupedQuoteTerms.model_validate({**quote.content, **supplied})
     except ValidationError as exc:
@@ -348,13 +351,10 @@ async def emit_grouped_quote(quote_id: int, payload: GroupedQuoteEmit, user: Use
     quote.status, quote.emitted_at, quote.updated_at = "emitted", issued_at, issued_at
     quote.version += 1
     quote.document_snapshot, quote.pdf_content, quote.pdf_sha256 = snapshot, content, hashlib.sha256(content).hexdigest()
-    sent = await _workflow_option_by_code(db, kind="substatus", code="quote_sent")
     for member in quote.work_orders:
         order = orders[member.work_order_id]
         order.quoted_value = member.total
         order.version += 1
-        if sent is not None:
-            await _set_work_order_substatus(db, work_order=order, code="quote_sent", active=True, user_id=user.id)
         await work_order_activity(db, actor=user, work_order=order, module="orcamentos", action="grouped_quote_issued",
             title=f"Orçamento conjunto emitido · {quote.group.code}",
             message=f"{user.name} emitiu {quote.group.code}, revisão {quote.revision}, incluindo a OS {order.number}.", severity="success")

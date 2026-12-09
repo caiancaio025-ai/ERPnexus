@@ -3,7 +3,7 @@ export type CustomerListItem = {
   company_code: string;
   document: string | null;
   legal_name: string;
-  trade_name: string | null;
+  quote_payment_terms?: string | null; trade_name: string | null;
   phone: string | null;
   email: string | null;
   city: string | null;

@@ -119,6 +119,8 @@ class CommercialQuoteInput(BaseModel):
 
 
 class CommercialQuoteOutput(BaseModel):
+    emailed_at: datetime | None = None
+    payment_terms_fixed: bool = False
     id: int
     quote_number: str
     quote_type: str

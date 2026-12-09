@@ -72,7 +72,7 @@ async def test_direct_create_emit_preserves_each_os_and_frozen_pdf(postgres_clie
         current = (await client.get(f"/laboratory/work-orders/{order['id']}")).json()
         assert current["quoted_value"] == issued["work_orders"][index]["total"]
         assert current["approved_value"] == "45.50" and current["version"] == order["version"] + 1
-        assert "quote_sent" in current["substatuses"]
+        assert "quote_sent" not in current["substatuses"]
         assert current["status"] == ("invoiced" if index == 0 else "received")
         assert (await client.get(f"/laboratory/work-orders/{order['id']}/quotes")).json() == []
     async with session_factory() as db:

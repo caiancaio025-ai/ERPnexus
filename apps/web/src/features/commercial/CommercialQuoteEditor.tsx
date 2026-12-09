@@ -1,3 +1,4 @@
+import { QuoteEmailPanel } from "../../shared/QuoteEmailPanel";
 import { CheckCircle2, Plus, Printer, Save, Send, Trash2, X, XCircle } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -12,6 +13,7 @@ type Props = {
   selected: CommercialQuote | null;
   canApprove: boolean;
   onClose: () => void;
+  onEmailSent: (quote: CommercialQuote) => void;
   onSaved: (quote: CommercialQuote) => void;
 };
 
@@ -23,7 +25,7 @@ const issuerLabels: Record<CompanyCode, string> = {
 };
 const issuerCodes = Object.keys(issuerLabels) as CompanyCode[];
 const quoteStatusLabels: Record<string, string> = {
-  draft: "Rascunho", issued: "Emitido", approved: "Aprovado", rejected: "Reprovado", cancelled: "Cancelado",
+  draft: "Rascunho", issued: "Orçamento feito", approved: "Aprovado", rejected: "Reprovado", cancelled: "Cancelado",
 };
 
 function blankItem(): CommercialQuoteItem {
@@ -34,7 +36,7 @@ function localDate(days = 0) {
   const date = new Date(); date.setDate(date.getDate() + days); return date.toISOString().slice(0, 10);
 }
 
-export function CommercialQuoteEditor({ quoteType, companies, customers, equipment, selected, canApprove, onClose, onSaved }: Props) {
+export function CommercialQuoteEditor({ quoteType, companies, customers, equipment, selected, canApprove, onClose, onSaved, onEmailSent }: Props) {
   const [companyCode, setCompanyCode] = useState<CompanyCode>(selected?.company_code ?? companies[0]?.company_code ?? "universo_eletronica");
   const configuredIssuer = companies.find((company) => company.company_code === companyCode);
   const [customerId, setCustomerId] = useState(String(selected?.customer_id ?? ""));
@@ -112,14 +114,18 @@ export function CommercialQuoteEditor({ quoteType, companies, customers, equipme
   return <div className="com-modal" role="dialog" aria-modal="true">
     <section className="com-editor">
       <header className="com-editor-head">
-        <div><span>{quoteType === "sale" ? "VENDA" : quoteType === "rental" ? "LOCAÇÃO" : "PREVENTIVA"}</span><h2>{selected?.quote_number ?? "Novo orçamento"}</h2><p>{selected ? `${quoteStatusLabels[selected.status] ?? selected.status} · R${String(selected.revision ?? 1).padStart(2,"0")}` : "Rascunho editável"}</p></div>
+        <div><span>{quoteType === "sale" ? "VENDA" : quoteType === "rental" ? "LOCAÇÃO" : "PREVENTIVA"}</span><h2>{selected?.quote_number ?? "Novo orçamento"}</h2><p>{selected ? `${selected.emailed_at && selected.status === "issued" ? "Orçamento enviado" : quoteStatusLabels[selected.status] ?? selected.status} · R${String(selected.revision ?? 1).padStart(2,"0")}` : "Rascunho editável"}</p></div>
         <button className="com-icon-btn" onClick={onClose}><X size={20}/></button>
       </header>
       {error && <div className="com-notice danger">{error}</div>}
       <div className="com-editor-body">
         <section className="com-editor-section"><h3>Cliente e proposta</h3><div className="com-form-grid three">
           <label>Empresa emitente<select disabled={locked} value={companyCode} onChange={(e)=>setCompanyCode(e.target.value as CompanyCode)}>{issuerCodes.map((code)=>{const profile=companies.find((company)=>company.company_code===code);return <option key={code} value={code}>{profile?.trade_name || profile?.legal_name || issuerLabels[code]}{profile ? "" : " · cadastro incompleto"}</option>})}</select>{!configuredIssuer && !locked && <small className="com-field-hint">Complete os dados desta emitente em Cadastros para o PDF sair com CNPJ, contato e endereço.</small>}</label>
-          <label>Cliente<select disabled={locked} value={customerId} onChange={(e)=>setCustomerId(e.target.value)}><option value="">Selecione...</option>{customers.map((c)=><option key={c.id} value={c.id}>{c.trade_name || c.legal_name}</option>)}</select></label>
+          <label>Cliente<select disabled={locked} value={customerId} onChange={event => {
+            const id = event.target.value;
+            setCustomerId(id);
+            setPaymentTerms(String(selected?.customer_id) === id ? selected?.payment_terms ?? "" : customers.find(customer => String(customer.id) === id)?.quote_payment_terms ?? "");
+          }}><option value="">Selecione...</option>{customers.map((c)=><option key={c.id} value={c.id}>{c.trade_name || c.legal_name}</option>)}</select></label>
           <label>Validade<input disabled={locked} type="date" value={validUntil} onChange={(e)=>setValidUntil(e.target.value)}/></label>
         </div><label>Título<input disabled={locked} value={title} onChange={(e)=>setTitle(e.target.value)} placeholder="Ex.: Venda de inversor CFW11 / Locação mensal / Preventiva anual"/></label><label>Apresentação<textarea disabled={locked} rows={3} value={introText} onChange={(e)=>setIntroText(e.target.value)} placeholder="Texto introdutório da proposta..."/></label></section>
 
@@ -138,7 +144,8 @@ export function CommercialQuoteEditor({ quoteType, companies, customers, equipme
 
         {quoteType === "preventive" && <section className="com-editor-section"><h3>Escopo técnico da preventiva</h3><textarea disabled={locked} rows={5} value={preventiveScope} onChange={(e)=>setPreventiveScope(e.target.value)} placeholder="Inspeção, limpeza técnica, reaperto, medições, ventilação, capacitores, testes funcionais..."/></section>}
         {quoteType === "rental" && <section className="com-editor-section"><h3>Condições específicas de locação</h3><textarea disabled={locked} rows={4} value={rentalTerms} onChange={(e)=>setRentalTerms(e.target.value)} placeholder="Período mínimo, entrega/retirada, manutenção, avarias, horas de uso, caução..."/></section>}
-        <section className="com-editor-section"><h3>Condições comerciais</h3><div className="com-form-grid two"><label>Pagamento<textarea disabled={locked} rows={3} value={paymentTerms} onChange={(e)=>setPaymentTerms(e.target.value)}/></label><label>Entrega / execução<textarea disabled={locked} rows={3} value={deliveryTerms} onChange={(e)=>setDeliveryTerms(e.target.value)}/></label><label>Garantia<textarea disabled={locked} rows={3} value={warrantyTerms} onChange={(e)=>setWarrantyTerms(e.target.value)}/></label><label>Exclusões<textarea disabled={locked} rows={3} value={exclusions} onChange={(e)=>setExclusions(e.target.value)}/></label></div><label>Observações<textarea disabled={locked} rows={4} value={notes} onChange={(e)=>setNotes(e.target.value)}/></label></section>
+        <section className="com-editor-section"><h3>Condições comerciais</h3><div className="com-form-grid two"><label>Condição de pagamento<textarea disabled={locked || Boolean(String(selected?.customer_id) === customerId ? selected?.payment_terms_fixed : customers.find(c => String(c.id) === customerId)?.quote_payment_terms)} rows={3} value={paymentTerms} onChange={(e)=>setPaymentTerms(e.target.value)}/></label><label>Entrega / execução<textarea disabled={locked} rows={3} value={deliveryTerms} onChange={(e)=>setDeliveryTerms(e.target.value)}/></label><label>Garantia<textarea disabled={locked} rows={3} value={warrantyTerms} onChange={(e)=>setWarrantyTerms(e.target.value)}/></label><label>Exclusões<textarea disabled={locked} rows={3} value={exclusions} onChange={(e)=>setExclusions(e.target.value)}/></label></div><label>Observações<textarea disabled={locked} rows={4} value={notes} onChange={(e)=>setNotes(e.target.value)}/></label></section>
+        {selected && ["issued", "approved"].includes(selected.status) && <QuoteEmailPanel key={selected.id} endpoint={`/commercial/quotes/${selected.id}/email`} onSent={() => onEmailSent({...selected, emailed_at: new Date().toISOString()})} />}
       </div>
       <footer className="com-editor-footer">
         {selected && <button className="com-btn" onClick={()=>window.open(`/api/commercial/quotes/${selected.id}/pdf`,"_blank","noopener,noreferrer")}><Printer size={16}/> Visualizar PDF</button>}

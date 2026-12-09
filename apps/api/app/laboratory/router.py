@@ -45,6 +45,7 @@ from app.laboratory.models import (
     LaboratoryWorkOrder,
     LaboratoryWorkOrderSubstatus,
 )
+from app.laboratory.delivery_label import delivery_invoices, delivery_label_pdf
 from app.laboratory.quote_pdf import label_pdf, quote_pdf
 from app.laboratory.quote_photos import _sync_quote_photos
 from app.laboratory.quote_items import sync_quote_items
@@ -458,6 +459,8 @@ def _to_work_order_output(
 
 def _to_quote_output(quote: LaboratoryQuote, *, include_sensitive_values: bool) -> QuoteOutput:
     return QuoteOutput(
+        emailed_at=quote.emailed_at,
+        payment_terms_fixed=quote.payment_terms_fixed,
         id=quote.id,
         work_order_id=quote.work_order_id,
         revision=quote.revision,
@@ -1834,6 +1837,8 @@ async def change_status(
             status_code=409,
             detail="Esta OS foi alterada por outra pessoa. Recarregue antes de aplicar o status.",
         )
+    if payload.status == "quote_sent":
+        raise HTTPException(422, "O envio é registrado pelo SMTP na aba Orçamento.")
     is_builtin_status = payload.status in WORK_ORDER_STATUSES
     if payload.status in BUSINESS_STATUS_TARGETS:
         configured_status = await _workflow_option_by_code(
@@ -1947,6 +1952,8 @@ async def toggle_substatus(
     db: AsyncSession = DB_DEP,
 ):
     work_order = await _work_order_or_404(db, work_order_id, for_update=True)
+    if substatus_code == "quote_sent":
+        raise HTTPException(422, "O envio é registrado pelo SMTP na aba Orçamento.")
     if work_order.is_inactive:
         raise HTTPException(status_code=409, detail="OS inativada não pode mudar de substatus.")
     if work_order.version != payload.version:
@@ -2077,6 +2084,28 @@ async def list_location_history(
 
 
 # ------------------------------------------------------------------ label --
+
+
+@router.get("/work-orders/{work_order_id}/delivery-label.pdf")
+async def work_order_delivery_label(
+    work_order_id: int,
+    requester: str = Query(default="", max_length=120),
+    _: User = CURRENT_USER_DEP,
+    db: AsyncSession = DB_DEP,
+):
+    order = await _work_order_or_404(db, work_order_id)
+    if order.status != "awaiting_pickup" or order.is_inactive or order.is_cancelled:
+        raise HTTPException(409, "A OS precisa estar liberada para entrega.")
+    try:
+        entry, outgoing = delivery_invoices(order)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    customer = await db.get(LaboratoryCustomer, order.customer_id) if order.customer_id else None
+    content = await asyncio.to_thread(
+        delivery_label_pdf, customer.legal_name if customer else order.customer_name,
+        customer.trade_name if customer else None, order.number, entry, outgoing, requester.strip(),
+    )
+    return Response(content, media_type="application/pdf", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/work-orders/{work_order_id}/label.pdf")
@@ -2442,7 +2471,7 @@ async def create_quote(
     db: AsyncSession = DB_DEP,
 ):
     _require_quote_permission(user)
-    await _work_order_or_404(db, work_order_id, for_update=True)
+    order = await _work_order_or_404(db, work_order_id, for_update=True)
     existing_draft = await db.scalar(
         select(LaboratoryQuote)
         .where(
@@ -2466,6 +2495,7 @@ async def create_quote(
         )
     )
     subtotal, total = _quote_totals(payload)
+    customer = await db.get(LaboratoryCustomer, order.customer_id) if order.customer_id else None
     quote = LaboratoryQuote(
         work_order_id=work_order_id,
         revision=(last_revision or 0) + 1,
@@ -2477,7 +2507,8 @@ async def create_quote(
         billing_terms=payload.billing_terms,
         warranty_months=payload.warranty_months,
         warranty_terms=payload.warranty_terms,
-        payment_terms=payload.payment_terms,
+        payment_terms_fixed=bool(customer and customer.quote_payment_terms),
+        payment_terms=(customer.quote_payment_terms if customer else None) or payload.payment_terms,
         validity_days=payload.validity_days,
         return_condition=payload.return_condition,
         consumer_clause=payload.consumer_clause,
@@ -2558,6 +2589,7 @@ async def create_quote_revision(
         billing_terms=source.billing_terms,
         warranty_months=source.warranty_months,
         warranty_terms=source.warranty_terms,
+        payment_terms_fixed=source.payment_terms_fixed,
         payment_terms=source.payment_terms,
         validity_days=source.validity_days,
         return_condition=source.return_condition,
@@ -2601,6 +2633,8 @@ async def update_quote(
             detail="Orçamento emitido não pode ser alterado. Crie uma nova revisão.",
         )
     subtotal, total = _quote_totals(payload)
+    if quote.payment_terms_fixed:
+        payload.payment_terms = quote.payment_terms
     for field in (
         "service_code", "technical_report", "services_description", "delivery_days", "billing_days", "billing_terms",
         "warranty_months", "warranty_terms", "payment_terms", "validity_days", "return_condition", "consumer_clause",
@@ -2679,6 +2713,14 @@ async def quote_pdf_endpoint(
     work_order = await _work_order_or_404(db, quote.work_order_id)
     _require_quote_permission(user)
 
+    if quote.emitted_at:
+        stored_pdf = await db.scalar(select(LaboratoryQuote.issued_pdf).where(LaboratoryQuote.id == quote_id))
+        if stored_pdf:
+            disposition = "inline" if preview else "attachment"
+            return Response(stored_pdf, media_type="application/pdf", headers={
+                "Content-Disposition": f'{disposition}; filename="orcamento-{work_order.number}-r{quote.revision:02d}.pdf"'
+            })
+
     if not preview and not (quote.technical_report or "").strip():
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -2737,18 +2779,9 @@ async def quote_pdf_endpoint(
         )
         quote.emitted_at = issued_at
         quote.status = "emitted"
-        quote_sent_option = await _workflow_option_by_code(
-            db, kind="substatus", code="quote_sent", active_only=True,
-        )
-        if quote_sent_option is not None:
-            await _set_work_order_substatus(
-                db,
-                work_order=work_order,
-                code="quote_sent",
-                active=True,
-                user_id=user.id,
-            )
-            work_order.version += 1
+        work_order.version += 1
+        quote.issued_pdf = pdf_bytes
+        quote.issued_customer_id = work_order.customer_id
         await work_order_activity(db, actor=user, work_order=work_order, module="orcamentos", action="quote_issued",
             title=f"Orçamento emitido · OS {work_order.number}",
             message=f"{user.name} emitiu a revisão {quote.revision} do orçamento.", severity="success")

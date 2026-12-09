@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class CustomerUpdate(BaseModel):
     document: str | None = None
     legal_name: str = Field(min_length=1, max_length=180)
+    quote_payment_terms: str | None = Field(default=None, min_length=1, max_length=200)
     trade_name: str | None = None
     state_registration: str | None = None
     municipal_registration: str | None = None
@@ -34,6 +35,7 @@ class CustomerListItem(BaseModel):
     company_code: str
     document: str | None
     legal_name: str
+    quote_payment_terms: str | None = None
     trade_name: str | None
     phone: str | None
     email: str | None
@@ -203,6 +205,7 @@ class CustomerDetail(BaseModel):
     company_code: str
     document: str | None
     legal_name: str
+    quote_payment_terms: str | None = None
     trade_name: str | None
     state_registration: str | None
     municipal_registration: str | None

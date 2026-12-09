@@ -52,6 +52,7 @@ type CompanyCode = "universo_eletronica" | "universo_automacao" | "solucoes_elet
 
 type CustomerForm = {
   legal_name: string;
+  quote_payment_terms: string;
   trade_name: string;
   document: string;
   state_registration: string;
@@ -71,7 +72,7 @@ type CustomerForm = {
 };
 
 const EMPTY_FORM: CustomerForm = {
-  legal_name: "", trade_name: "", document: "", state_registration: "", municipal_registration: "",
+  legal_name: "", quote_payment_terms: "", trade_name: "", document: "", state_registration: "", municipal_registration: "",
   phone: "", whatsapp: "", email: "", website: "", postal_code: "", address: "", address_number: "",
   complement: "", district: "", city: "", state: "", notes: "",
 };
@@ -273,6 +274,12 @@ function CustomerData({ form, setForm, onSubmit, loading }: { form: CustomerForm
     <SectionTitle icon={Building2} title="Identificação" subtitle="Dados jurídicos e comerciais do cadastro." />
     <div className="customer-grid three"><Field label="Razão social *" value={form.legal_name} onChange={set("legal_name")} /><Field label="Nome fantasia" value={form.trade_name} onChange={set("trade_name")} /><Field label="CNPJ/CPF" value={form.document} onChange={set("document")} /></div>
     <div className="customer-grid"><Field label="Inscrição estadual" value={form.state_registration} onChange={set("state_registration")} /><Field label="Inscrição municipal" value={form.municipal_registration} onChange={set("municipal_registration")} /></div>
+    <label>Condição de pagamento nos orçamentos
+      <input list="customer-payment-options" maxLength={200} value={form.quote_payment_terms}
+        placeholder="Por orçamento" onChange={event => set("quote_payment_terms")(event.target.value)} />
+      <datalist id="customer-payment-options"><option value="Somente à vista" /><option value="30 dias" /><option value="30/60/90 dias" /></datalist>
+      <small>Informe os prazos fixos, selecione “Somente à vista” ou deixe em branco para definir em cada orçamento.</small>
+    </label>
     <SectionTitle icon={Mail} title="Contato corporativo" subtitle="Canais gerais da empresa." />
     <div className="customer-grid three"><Field label="Telefone" value={form.phone} onChange={set("phone")} /><Field label="WhatsApp" value={form.whatsapp} onChange={set("whatsapp")} /><Field label="E-mail" type="email" value={form.email} onChange={set("email")} /></div>
     <Field label="Website" value={form.website} onChange={set("website")} />
@@ -316,11 +323,11 @@ function Contacts({ customer, reload }: { customer: CustomerDetail; reload: () =
   }
   const patch = (key: keyof typeof EMPTY_CONTACT, value: string | boolean) => setForm({ ...form, [key]: value });
   return <div className="customer-panel">
-    <SectionTitle icon={Users} title="Contatos do cliente" subtitle="Responsáveis e regras de comunicação por tipo de documento." />
+    <SectionTitle icon={Users} title="Contatos do cliente" subtitle="Cadastre um contato por endereço de e-mail. Na OS, selecione quem receberá cada orçamento." />
     {error && <p className="customers-error" role="alert">{error}</p>}{saved && <p role="status">Contato salvo.</p>}
     <fieldset disabled={saving} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}><div className="contact-editor">
       <div className="customer-grid three"><Field label="Pessoa responsável *" value={form.name} onChange={(v) => patch("name", v)} /><Field label="Setor" value={form.department} onChange={(v) => patch("department", v)} /><Field label="Cargo" value={form.job_title} onChange={(v) => patch("job_title", v)} /></div>
-      <div className="customer-grid three"><Field label="E-mail" value={form.email} onChange={(v) => patch("email", v)} /><Field label="Telefone" value={form.phone} onChange={(v) => patch("phone", v)} /><Field label="WhatsApp" value={form.whatsapp} onChange={(v) => patch("whatsapp", v)} /></div>
+      <div className="customer-grid three"><Field label="E-mail" type="email" value={form.email} onChange={(v) => patch("email", v)} /><Field label="Telefone" value={form.phone} onChange={(v) => patch("phone", v)} /><Field label="WhatsApp" value={form.whatsapp} onChange={(v) => patch("whatsapp", v)} /></div>
       <div className="contact-flags">{[["is_primary","Contato principal"],["receives_quotes","Recebe orçamentos"],["receives_invoices","Recebe notas"],["receives_reports","Recebe laudos"],["receives_service_updates","Atualizações de OS"]].map(([key,label]) => <label key={key}><input type="checkbox" checked={Boolean(form[key as keyof typeof form])} onChange={(e) => patch(key as keyof typeof EMPTY_CONTACT, e.target.checked)} />{label}</label>)}</div>
       <label><span>Observações do contato</span><textarea rows={2} value={form.notes} onChange={(e) => patch("notes", e.target.value)} /></label>
       <div className="editor-actions"><button className="customers-primary" onClick={() => void save()} disabled={!form.name.trim()}>{editing ? <Save size={16}/> : <Plus size={16}/>} {editing ? "Salvar contato" : "Adicionar contato"}</button>{editing && <button onClick={() => { setEditing(null); setForm(EMPTY_CONTACT); }}><X size={15}/>Cancelar</button>}</div>

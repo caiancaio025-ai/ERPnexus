@@ -1,3 +1,4 @@
+import { QuoteEmailPanel } from "../../../shared/QuoteEmailPanel";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FileDown, FilePlus2, FileText, Plus, RefreshCw, Save, Search, Trash2, X } from "lucide-react";
@@ -48,7 +49,7 @@ export function GroupedQuotesPanel({ workOrderId, companyCode, onChanged, readOn
     {error && <p role="alert" className="grouped-quote-error">{error}</p>}
     {loading && <p role="status">Consultando orçamentos conjuntos…</p>}
     <div className="grouped-quotes-list">{groups.map(quote => <button type="button" key={quote.group_id} onClick={() => setSelected(quote.id)}>
-      <FileText size={22} /><span><strong>{quote.code} · {quote.customer_name}</strong><small>{quote.work_orders.map(row => row.number).join(" · ")}</small><small>Revisão {quote.revision} · {quote.status === "emitted" ? "Emitido" : "Rascunho"}</small></span><b>{money(quote.total)}</b>
+      <FileText size={22} /><span><strong>{quote.code} · {quote.customer_name}</strong><small>{quote.work_orders.map(row => row.number).join(" · ")}</small><small>Revisão {quote.revision} · {quote.emailed_at ? "Orçamento enviado" : quote.status === "emitted" ? "Orçamento feito" : "Rascunho"}</small></span><b>{money(quote.total)}</b>
     </button>)}</div>
     {!loading && !error && !groups.length && <p className="grouped-quotes-empty">Nenhum orçamento conjunto encontrado.</p>}
     {quotes.length >= 200 && <small>Mostrando até 200 revisões. Use a pesquisa para localizar um documento específico.</small>}
@@ -213,13 +214,14 @@ export function GroupedQuoteDialog({ quoteId, workOrderIds, onClose, onChanged, 
   const discount = form ? quoteDiscountCents(subtotalCents, form.discount_type, moneyInput(form.discount_value ?? "0")) / 100 : 0;
   const disabled = Boolean(busy) || locked;
   return createPortal(<dialog ref={dialog} className="grouped-quote-dialog" aria-labelledby={titleId} onCancel={event => { event.preventDefault(); requestClose(); }}>
-    <header><div><small>ORÇAMENTO CONJUNTO</small><h2 id={titleId}>{form ? `${form.code} · ${form.customer_name}` : "Preparando orçamento conjunto"}</h2>{form && <p>{form.work_orders.length} OS · revisão {form.revision} · {form.status === "emitted" ? "Emitido" : "Rascunho"}</p>}</div><button type="button" disabled={Boolean(busy)} aria-label="Fechar orçamento conjunto" onClick={requestClose}><X size={22} /></button></header>
+    <header><div><small>ORÇAMENTO CONJUNTO</small><h2 id={titleId}>{form ? `${form.code} · ${form.customer_name}` : "Preparando orçamento conjunto"}</h2>{form && <p>{form.work_orders.length} OS · revisão {form.revision} · {form.emailed_at ? "Orçamento enviado" : form.status === "emitted" ? "Orçamento feito" : "Rascunho"}</p>}</div><button type="button" disabled={Boolean(busy)} aria-label="Fechar orçamento conjunto" onClick={requestClose}><X size={22} /></button></header>
     <div className="grouped-quote-content">
       {error && <div className="grouped-quote-error" role="alert">{error}<button type="button" disabled={Boolean(busy)} onClick={() => { if (!dirty || window.confirm("Recarregar a revisão e descartar as alterações não salvas?")) void load(); }}>Recarregar orçamento</button></div>}
       {notice && <p className="grouped-quote-notice" role="status">{notice}</p>}
       {busy === "load" && <p role="status">Carregando o documento e suas OS…</p>}
       {form && <>
-        <div className="grouped-quote-revisions"><label>Revisão<select value={form.id} disabled={Boolean(busy)} onChange={event => { if (!dirty || window.confirm("Descartar as alterações não salvas e abrir outra revisão?")) void load(Number(event.target.value)); }}><option value={form.id}>{form.code} · revisão {form.revision} · {form.status === "emitted" ? "Emitido" : "Rascunho"}</option>{revisions.filter(quote => quote.id !== form.id).map(quote => <option key={quote.id} value={quote.id}>{quote.code} · revisão {quote.revision} · {quote.status === "emitted" ? "Emitido" : "Rascunho"}</option>)}</select></label>{locked && !readOnly && <ActionButton type="button" variant="secondary" disabled={Boolean(busy)} icon={<FilePlus2 size={17} />} onClick={() => void newRevision()}>Nova revisão</ActionButton>}</div>
+        <div className="grouped-quote-revisions"><label>Revisão<select value={form.id} disabled={Boolean(busy)} onChange={event => { if (!dirty || window.confirm("Descartar as alterações não salvas e abrir outra revisão?")) void load(Number(event.target.value)); }}><option value={form.id}>{form.code} · revisão {form.revision} · {form.emailed_at ? "Orçamento enviado" : form.status === "emitted" ? "Orçamento feito" : "Rascunho"}</option>{revisions.filter(quote => quote.id !== form.id).map(quote => <option key={quote.id} value={quote.id}>{quote.code} · revisão {quote.revision} · {quote.emailed_at ? "Orçamento enviado" : quote.status === "emitted" ? "Orçamento feito" : "Rascunho"}</option>)}</select></label>{locked && !readOnly && <ActionButton type="button" variant="secondary" disabled={Boolean(busy)} icon={<FilePlus2 size={17} />} onClick={() => void newRevision()}>Nova revisão</ActionButton>}</div>
+        {form.status === "emitted" && !readOnly && <QuoteEmailPanel key={form.id} endpoint={`/laboratory/grouped-quotes/${form.id}/email`} onSent={() => { void load(form.id); void onChanged?.(); }} />}
         {locked && <p className="grouped-quote-lock">{readOnly ? "Visualização do documento." : "Esta revisão foi emitida. Use Nova revisão para alterar a proposta."}</p>}
         <fieldset disabled={disabled} className="grouped-quote-fields">
           <label>Título do documento<input maxLength={200} value={form.title} onChange={event => edit({ title: event.target.value })} /></label>
@@ -246,7 +248,7 @@ export function GroupedQuoteDialog({ quoteId, workOrderIds, onClose, onChanged, 
             <label>Prazo para faturamento<input value={form.billing_terms ?? ""} onChange={event => edit({ billing_terms: event.target.value })} /></label>
             <label>Garantia<input value={form.warranty_terms ?? ""} onChange={event => edit({ warranty_terms: event.target.value })} /></label>
             <label>Validade (dias)<input type="number" min="1" value={form.validity_days} onChange={event => edit({ validity_days: Number(event.target.value) })} /></label>
-            <label>Pagamento<input value={form.payment_terms} onChange={event => edit({ payment_terms: event.target.value })} /></label>
+            <label>Condição de pagamento<input readOnly={form.payment_terms_fixed} value={form.payment_terms} onChange={event => edit({ payment_terms: event.target.value })} /></label>
           </div><label>Condição de devolução<textarea rows={2} value={form.return_condition} onChange={event => edit({ return_condition: event.target.value })} /></label></section>
           <details className="grouped-quote-clauses"><summary>Cláusulas da proposta</summary><label>Artigo / garantia legal<textarea rows={3} value={form.consumer_clause} onChange={event => edit({ consumer_clause: event.target.value })} /></label><label>Cláusula de prazo, insumos e fornecedores<textarea rows={4} value={form.supply_clause} onChange={event => edit({ supply_clause: event.target.value })} /></label><label>Cláusula de orçamento prévio e estimativo<textarea rows={4} value={form.estimate_clause} onChange={event => edit({ estimate_clause: event.target.value })} /></label></details>
         </fieldset>

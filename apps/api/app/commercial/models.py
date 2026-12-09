@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, LargeBinary, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.models import Base
@@ -146,6 +146,10 @@ class CommercialAssetLocationHistory(Base):
 
 class CommercialQuote(Base):
     __tablename__ = "commercial_quotes"
+    email_history: Mapped[dict | None] = mapped_column(JSON)
+    emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    issued_pdf: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    payment_terms_fixed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     __table_args__ = (UniqueConstraint("quote_number", "revision", name="uq_commercial_quote_number_revision"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)

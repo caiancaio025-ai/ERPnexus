@@ -58,6 +58,7 @@ const statusLabels: Record<string, string> = {
   awaiting_analysis: "Aguardando análise",
   in_analysis: "Analisado",
   awaiting_quote: "Analisado • preparando orçamento",
+  quote_issued_legacy: "Orçamento registrado antes do SMTP",
   quote_sent: "Orçamento enviado",
   awaiting_approval: "Ag. Aprovação",
   approved: "Aprovado",
@@ -105,13 +106,14 @@ const operationalStatusOptions: Array<{ value: WorkOrderStatus; label: string }>
 
 
 function statusLabel(status: WorkOrderStatus, workflowOptions: WorkflowOption[] = []) {
+  if (status === "quote_sent") return "Envio registrado antes do SMTP";
   return textoEmPortugues(workflowOptions.find((item) => item.kind === "status" && item.code === status)?.label
     ?? statusLabels[status]
     ?? status);
 }
 
 function substatusLabel(code: string, workflowOptions: WorkflowOption[] = []) {
-  return workflowOptions.find((item) => item.kind === "substatus" && item.code === code)?.label ?? code;
+  return workflowOptions.find((item) => item.kind === "substatus" && item.code === code)?.label ?? statusLabels[code] ?? code;
 }
 
 function detailTabFromQuery(value: string | null): DetailTab {
@@ -669,7 +671,7 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
             <span>ANALISADO</span><strong>{summary?.analyzed ?? 0}</strong><small>Etapa de análise</small>
           </button>
           <button className={statusFilter === "awaiting_approval" ? "active" : ""} onClick={() => filterByPriorityStatus("awaiting_approval")}>
-            <span>AG. APROVAÇÃO</span><strong>{summary?.awaiting_approval ?? 0}</strong><small>Orçamento enviado</small>
+            <span>AG. APROVAÇÃO</span><strong>{summary?.awaiting_approval ?? 0}</strong><small>Aguardando retorno do cliente</small>
           </button>
           <button className={statusFilter === "approved" ? "active" : ""} onClick={() => filterByPriorityStatus("approved")}>
             <span>APROVADOS</span><strong>{summary?.approved ?? 0}</strong><small>Liberados p/ reparo</small>
@@ -755,7 +757,7 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
       />}
 
       {showForm && <OrderForm form={form} setForm={setForm} companies={companies} locations={locationConfig.locations.filter((item) => item.is_active)} customers={customers} technicians={technicians} loading={loading} onSubmit={createWorkOrder} onClose={() => setShowForm(false)} />}
-      {detail && <OrderDetail userId={user.id} detail={detail} setDetail={setDetail} tab={detailTab} onTab={(nextTab) => void switchDetailTab(nextTab)} companies={companies} locations={locationConfig.locations.filter((item) => item.is_active)} customers={customers} technicians={technicians} history={history} locationHistory={locationHistory} workflowOptions={workflowOptions} loading={detailLoading || detailSaving} saved={saved} canManageQuote={canManageQuote} canViewValues={canViewValues} onOpenReceivables={() => void openFinanceFromDetail()} onOpenReceivableEntry={(entryId) => void openFinanceFromDetail(entryId)} onLocationPreview={(location) => void openLocationPreview(location)} onSave={() => void saveDetail()} onInactivate={() => void inactivateSelected()} canInactivate={canManageQuote} onStatus={(status, note) => void changeStatus(status, false, note ?? "")} onSubstatus={(code, active) => void toggleSubstatus(code, active)} onClose={() => void closeDetail()} onInventoryChange={refreshOpenDetail} onSuggestLocation={() => void suggestDetailLocation()} suggestingLocation={suggestingLocation} error={error} onReload={() => void reloadDetail()} />}
+      {detail && <OrderDetail userId={user.id} detail={detail} setDetail={setDetail} tab={detailTab} onTab={(nextTab) => void switchDetailTab(nextTab)} companies={companies} locations={locationConfig.locations.filter((item) => item.is_active)} customers={customers} technicians={technicians} history={history} locationHistory={locationHistory} workflowOptions={workflowOptions} loading={detailLoading || detailSaving} saved={saved} canManageQuote={canManageQuote} canViewValues={canViewValues} onOpenReceivables={() => void openFinanceFromDetail()} onOpenReceivableEntry={(entryId) => void openFinanceFromDetail(entryId)} onLocationPreview={(location) => void openLocationPreview(location)} beforeDeliveryLabel={() => persistDetail(detail, false)} onSave={() => void saveDetail()} onInactivate={() => void inactivateSelected()} canInactivate={canManageQuote} onStatus={(status, note) => void changeStatus(status, false, note ?? "")} onSubstatus={(code, active) => void toggleSubstatus(code, active)} onClose={() => void closeDetail()} onInventoryChange={refreshOpenDetail} onSuggestLocation={() => void suggestDetailLocation()} suggestingLocation={suggestingLocation} error={error} onReload={() => void reloadDetail()} />}
       {showSettings && <SettingsModal company={company === "all" ? (companies[0]?.company_code || "universo_eletronica") : company} companies={companies} locationConfig={locationConfig} customers={customers} technicians={technicians} workflowOptions={workflowOptions} tab={settingsTab} setTab={setSettingsTab} onClose={() => setShowSettings(false)} onSaved={async () => { await Promise.all([load(), loadMasterData()]); }} canManageTechnicians={canManageTechnicians} />}
     </main>
   );
@@ -1092,9 +1094,38 @@ function OrderReceivablesPanel({ workOrderId, onOpenReceivables, onOpenEntry }: 
   </section>;
 }
 
-function OrderDetail({ userId, error, onReload, onSuggestLocation, suggestingLocation, detail, setDetail, tab, onTab, companies, locations, customers, technicians, history, locationHistory, workflowOptions, loading, saved, canManageQuote, canViewValues, onLocationPreview, onSave, onInactivate, canInactivate, onStatus, onSubstatus, onClose, onInventoryChange, onOpenReceivables, onOpenReceivableEntry }: { userId: number; error: string; onReload: () => void; onSuggestLocation: () => void; suggestingLocation: boolean; detail: DetailState; setDetail: (value: DetailState) => void; tab: DetailTab; onTab: (value: DetailTab) => void; companies: CompanyProfile[]; locations: LaboratoryLocationConfig["locations"]; customers: Customer[]; technicians: Technician[]; history: StatusHistory[]; locationHistory: LocationHistory[]; workflowOptions: WorkflowOption[]; loading: boolean; saved: boolean; canManageQuote: boolean; canViewValues: boolean; onLocationPreview: (location: string) => void; onSave: () => void; onInactivate: () => void; canInactivate: boolean; onStatus: (status: WorkOrderStatus, note?: string) => void; onSubstatus: (code: string, active: boolean) => void; onClose: () => void; onInventoryChange:()=>Promise<void>; onOpenReceivables: () => void; onOpenReceivableEntry: (entryId: number) => void }) {
+function OrderDetail({ beforeDeliveryLabel, userId, error, onReload, onSuggestLocation, suggestingLocation, detail, setDetail, tab, onTab, companies, locations, customers, technicians, history, locationHistory, workflowOptions, loading, saved, canManageQuote, canViewValues, onLocationPreview, onSave, onInactivate, canInactivate, onStatus, onSubstatus, onClose, onInventoryChange, onOpenReceivables, onOpenReceivableEntry }: { beforeDeliveryLabel: () => Promise<DetailState | null>; userId: number; error: string; onReload: () => void; onSuggestLocation: () => void; suggestingLocation: boolean; detail: DetailState; setDetail: (value: DetailState) => void; tab: DetailTab; onTab: (value: DetailTab) => void; companies: CompanyProfile[]; locations: LaboratoryLocationConfig["locations"]; customers: Customer[]; technicians: Technician[]; history: StatusHistory[]; locationHistory: LocationHistory[]; workflowOptions: WorkflowOption[]; loading: boolean; saved: boolean; canManageQuote: boolean; canViewValues: boolean; onLocationPreview: (location: string) => void; onSave: () => void; onInactivate: () => void; canInactivate: boolean; onStatus: (status: WorkOrderStatus, note?: string) => void; onSubstatus: (code: string, active: boolean) => void; onClose: () => void; onInventoryChange:()=>Promise<void>; onOpenReceivables: () => void; onOpenReceivableEntry: (entryId: number) => void }) {
   const myTechnician = technicians.find(t => t.user_id === userId);
   const [targetStatus, setTargetStatus] = useState<WorkOrderStatus | "">("");
+  const [deliveryOpen, setDeliveryOpen] = useState(false);
+  const [requester, setRequester] = useState("");
+  const [deliveryError, setDeliveryError] = useState("");
+  const [printing, setPrinting] = useState(false);
+
+  async function generateDeliveryLabel() {
+    setPrinting(true);
+    setDeliveryError("");
+    try {
+      const order = await beforeDeliveryLabel();
+      if (!order) return;
+      const params = new URLSearchParams({ requester: requester.trim() });
+      const response = await fetch(`/api/laboratory/work-orders/${order.id}/delivery-label.pdf?${params}`);
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(typeof body?.detail === "string" ? body.detail : "Falha ao gerar a etiqueta.");
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `entrega-${order.number}.pdf`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (cause) {
+      setDeliveryError(cause instanceof Error ? cause.message : "Falha ao gerar a etiqueta.");
+    } finally {
+      setPrinting(false);
+    }
+  }
   const [showMobileActions, setShowMobileActions] = useState(false);
   const tabsRef = useRef<HTMLElement>(null);
   const quoteSaveRef = useRef<QuoteEditorHandle>(null);
@@ -1107,14 +1138,15 @@ function OrderDetail({ userId, error, onReload, onSuggestLocation, suggestingLoc
     .filter((item) => item.kind === "status" && item.is_active)
     .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
     .map((item) => ({ value: item.code, label: textoEmPortugues(item.label) }));
-  const visibleBusinessStatuses = businessStatusOptions.filter((item) => item.value !== detail.status);
-  const visibleOperationalStatuses = operationalStatusOptions.filter((item) => item.value !== detail.status);
+  const visibleBusinessStatuses = businessStatusOptions.filter((item) => item.value !== detail.status && item.value !== "quote_sent");
+  const visibleOperationalStatuses = operationalStatusOptions.filter((item) => item.value !== detail.status && item.value !== "quote_sent");
   const substatusOptions = workflowOptions
     .filter((item) => item.kind === "substatus" && item.is_active)
     .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
 
   useEffect(() => {
     setTargetStatus("");
+    setDeliveryOpen(false); setRequester(""); setDeliveryError("");
     setShowMobileActions(false);
   }, [detail.id, detail.status]);
 
@@ -1155,9 +1187,21 @@ function OrderDetail({ userId, error, onReload, onSuggestLocation, suggestingLoc
         {canInactivate && !detail.is_inactive && <button type="button" className="lab-inactivate-action" disabled={loading} onClick={() => void leaveDetail(onInactivate)}><Trash2 size={16}/> Inativar OS</button>}
         {detail.is_inactive && <span className="lab-inactive-label">OS INATIVADA</span>}
         <ActionButton variant="secondary" icon={<Printer size={17}/>} onClick={() => window.open(`/api/laboratory/work-orders/${detail.id}/label.pdf`, "_blank", "noopener,noreferrer")}>Emitir etiqueta</ActionButton>
+        {detail.status === "awaiting_pickup" && !detail.is_inactive && <ActionButton variant="secondary" icon={<Printer size={17}/>} aria-expanded={deliveryOpen} onClick={() => setDeliveryOpen(!deliveryOpen)}>Etiqueta de entrega</ActionButton>}
         <button type="button" className="lab-close-button lab-detail-close-desktop" aria-label="Fechar detalhe da OS" disabled={loading} onClick={() => void leaveDetail(onClose)}><X /></button>
       </div>
     </header>
+    {deliveryOpen && detail.status === "awaiting_pickup" && !detail.is_inactive && <section className="lab-exit-invoices">
+      <SectionTitle title="Etiqueta de entrega" />
+      <div className="lab-grid three">
+        <Input label="NF de entrada ou SNF" value={detail.entry_invoice} onChange={value => setDetail({...detail, entry_invoice: value})} />
+        <Input label="NF de saída" value={detail.exit_invoice} onChange={value => setDetail({...detail, exit_invoice: value})} />
+        <label>Solicitante (opcional)<input maxLength={120} value={requester} onChange={event => setRequester(event.target.value)} /></label>
+      </div>
+      <small>Em garantia, a etiqueta usa as notas do último ciclo preenchido na aba Geral.</small>
+      {deliveryError && <p role="alert">{deliveryError}</p>}
+      <ActionButton loading={printing} disabled={loading} onClick={() => void generateDeliveryLabel()}>Salvar OS e baixar etiqueta</ActionButton>
+    </section>}
     {error && <div className="lab-alert error" role="alert">{error} <button type="button" className="lab-reload-detail" disabled={loading} onClick={onReload}>Recarregar O.S.</button></div>}
     <nav ref={tabsRef} className="lab-detail-tabs" aria-label="Seções da ordem de serviço">
       <TabButton active={tab === "general"} disabled={loading} icon={<Pencil size={16} />} onClick={() => void leaveDetail(() => onTab("general"))}>Edição completa</TabButton>
@@ -1182,11 +1226,12 @@ function OrderDetail({ userId, error, onReload, onSuggestLocation, suggestingLoc
         <button type="button" onClick={() => setDetail(detail.assigned_technician_id
           ? { ...detail, additional_technician_ids: [...detail.additional_technician_ids, myTechnician.id] }
           : { ...detail, assigned_technician_id: String(myTechnician.id) })}>Assumir equipamento</button>}
-        <TeamFields form={detail} technicians={technicians} change={patch => setDetail({ ...detail, ...patch })} /><label>Prioridade<select value={detail.priority} onChange={(e) => setDetail({ ...detail, priority: e.target.value as Priority })}>{Object.entries(priorityLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label></div><div className="lab-status-panel lab-status-workflow"><div className="lab-status-current"><span>Status atual</span><strong>{statusLabel(detail.status, workflowOptions)}</strong></div><label>Novo status<select value={targetStatus} disabled={loading} onChange={(e) => setTargetStatus(e.target.value as WorkOrderStatus | "")}><option value="">Selecione o status...</option>{visibleBusinessStatuses.length > 0 && <optgroup label="Status principais">{visibleBusinessStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}{visibleOperationalStatuses.length > 0 && <optgroup label="Etapas operacionais">{visibleOperationalStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}</select><small>Status livre para a operação: qualquer usuário do Laboratório pode alterar para qualquer status ativo. Toda mudança continua registrada no histórico.</small></label><ActionButton loading={loading} disabled={!targetStatus} icon={<RefreshCw size={17} />} onClick={() => { if (targetStatus) onStatus(targetStatus, `Status alterado manualmente de ${statusLabel(detail.status, workflowOptions)} para ${statusLabel(targetStatus, workflowOptions)}.`); }}>Aplicar status</ActionButton></div>{substatusOptions.length > 0 && <div className="lab-substatus-box"><div><strong>Sinalizadores / substatus</strong><span>Marque informações complementares sem criar novos status principais.</span></div><div className="lab-substatus-grid">{substatusOptions.map((item) => { const checked = detail.substatuses.includes(item.code); return <label key={item.id} className={checked ? "active" : ""}><input type="checkbox" checked={checked} disabled={loading} onChange={(event) => onSubstatus(item.code, event.target.checked)} /><span>{item.label}</span></label>; })}</div></div>}</>}
+        <TeamFields form={detail} technicians={technicians} change={patch => setDetail({ ...detail, ...patch })} /><label>Prioridade<select value={detail.priority} onChange={(e) => setDetail({ ...detail, priority: e.target.value as Priority })}>{Object.entries(priorityLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label></div><div className="lab-status-panel lab-status-workflow"><div className="lab-status-current"><span>Status atual</span><strong>{statusLabel(detail.status, workflowOptions)}</strong></div><label>Novo status<select value={targetStatus} disabled={loading} onChange={(e) => setTargetStatus(e.target.value as WorkOrderStatus | "")}><option value="">Selecione o status...</option>{visibleBusinessStatuses.length > 0 && <optgroup label="Status principais">{visibleBusinessStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}{visibleOperationalStatuses.length > 0 && <optgroup label="Etapas operacionais">{visibleOperationalStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}</select><small>Status livre para a operação: qualquer usuário do Laboratório pode alterar para qualquer status ativo. Toda mudança continua registrada no histórico.</small></label><ActionButton loading={loading} disabled={!targetStatus} icon={<RefreshCw size={17} />} onClick={() => { if (targetStatus) onStatus(targetStatus, `Status alterado manualmente de ${statusLabel(detail.status, workflowOptions)} para ${statusLabel(targetStatus, workflowOptions)}.`); }}>Aplicar status</ActionButton></div>{substatusOptions.length > 0 && <div className="lab-substatus-box"><div><strong>Sinalizadores / substatus</strong><span>Marque informações complementares sem criar novos status principais.</span></div><div className="lab-substatus-grid">{substatusOptions.map((item) => { const checked = detail.substatuses.includes(item.code); return <label key={item.id} className={checked ? "active" : ""}><input type="checkbox" checked={checked} disabled={loading || item.code === "quote_sent"} onChange={(event) => onSubstatus(item.code, event.target.checked)} /><span>{item.label}</span></label>; })}</div></div>}</>}
       {tab === "documents" && <EquipmentDocumentsPanel workOrderId={detail.id} />}
       {tab === "quote" && <>{canManageQuote && <GroupedQuotesPanel workOrderId={detail.id} onChanged={onInventoryChange} />}<QuoteEditor
         saveRef={quoteSaveRef}
         onWorkOrderChanged={onInventoryChange}
+        customerPaymentTerms={customers.find(c => String(c.id) === detail.customer_id)?.quote_payment_terms}
         workOrderId={detail.id} workOrderNumber={detail.number} customerName={detail.customer_name}
         equipmentType={detail.equipment_type} manufacturer={detail.manufacturer} model={detail.model}
         serialNumber={detail.serial_number} power={detail.power} voltage={detail.voltage}

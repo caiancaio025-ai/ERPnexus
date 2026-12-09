@@ -34,6 +34,7 @@ class LaboratoryCustomer(Base):
     company_code: Mapped[str] = mapped_column(String(40), index=True)
     document: Mapped[str | None] = mapped_column(String(20), index=True)
     legal_name: Mapped[str] = mapped_column(String(180), index=True)
+    quote_payment_terms: Mapped[str | None] = mapped_column(String(200))
     trade_name: Mapped[str | None] = mapped_column(String(180), index=True)
     state_registration: Mapped[str | None] = mapped_column(String(30))
     municipal_registration: Mapped[str | None] = mapped_column(String(30))
@@ -436,6 +437,11 @@ class LaboratoryMechanicalPaintingPhoto(Base):
 
 class LaboratoryQuote(Base):
     __tablename__ = "laboratory_quotes"
+    email_history: Mapped[dict | None] = mapped_column(JSON)
+    emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    issued_customer_id: Mapped[int | None] = mapped_column(Integer)
+    issued_pdf: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    payment_terms_fixed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     __table_args__ = (
         UniqueConstraint("work_order_id", "revision", name="uq_lab_quote_work_order_revision"),
     )
@@ -532,6 +538,7 @@ class LaboratoryDocument(Base):
 class LaboratoryQuoteGroup(Base):
     """Identidade permanente de um orçamento conjunto, independentemente da revisão."""
     __tablename__ = "laboratory_quote_groups"
+    payment_terms_fixed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     __table_args__ = (UniqueConstraint("created_by", "creation_key", name="uq_lab_quote_group_creation_key"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(String(50), unique=True)
@@ -546,6 +553,8 @@ class LaboratoryQuoteGroup(Base):
 
 class LaboratoryGroupedQuote(Base):
     __tablename__ = "laboratory_grouped_quotes"
+    email_history: Mapped[dict | None] = mapped_column(JSON)
+    emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (
         UniqueConstraint("group_id", "revision", name="uq_lab_grouped_quote_revision"),
         CheckConstraint("revision > 0 AND version > 0", name="ck_lab_grouped_quote_version"),

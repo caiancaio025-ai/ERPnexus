@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.quote_email import router as quote_email_router
 from app.auth.admin_router import router as admin_users_router
 from app.auth.router import router as auth_router
 from app.core.config import settings
@@ -39,6 +40,7 @@ app.add_middleware(
     allow_headers=["Content-Type", "X-CSRF-Token", "X-Request-ID", "Idempotency-Key"],
     expose_headers=["X-Request-ID"],
 )
+app.include_router(quote_email_router, tags=["quote-email"])
 app.include_router(health_router, prefix="/health", tags=["health"])
 app.include_router(auth_router, tags=["auth"])
 app.include_router(admin_users_router, tags=["admin-users"])

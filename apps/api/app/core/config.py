@@ -46,6 +46,15 @@ class Settings(BaseSettings):
     tracking_base_url: str = "http://localhost:8000/e"
     gemini_api_key: str | None = None
 
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_security: str = "starttls"
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_timezone: str = "America/Sao_Paulo"
+    smtp_logo_directory: str = ""
+
     # Web Push: nenhum segredo é incluído no pacote. Configure após a instalação.
     push_vapid_public_key: str = ""
     push_vapid_private_key: str = ""

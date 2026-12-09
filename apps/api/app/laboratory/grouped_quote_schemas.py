@@ -95,6 +95,8 @@ class GroupedQuoteItemOutput(GroupedQuoteItemInput):
 
 
 class GroupedQuoteOutput(GroupedQuoteTerms):
+    emailed_at: datetime | None = None
+    payment_terms_fixed: bool = False
     id: int
     group_id: int
     code: str

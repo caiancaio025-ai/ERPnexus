@@ -1,3 +1,4 @@
+import { QuoteEmailPanel } from "../../../shared/QuoteEmailPanel";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { Calculator, ChevronDown, Eye, FileDown, FilePlus2, Image, Plus, Save, Trash2, UploadCloud } from "lucide-react";
 import { apiClient } from "../../../shared/api/apiClient";
@@ -26,6 +27,7 @@ type Form = {
 export type QuoteEditorHandle = { save: () => Promise<boolean>; saveIfNeeded: () => Promise<boolean> };
 
 type Props = {
+  customerPaymentTerms?: string | null;
   saveRef?: Ref<QuoteEditorHandle>;
   onWorkOrderChanged?: () => Promise<void>;
   workOrderId: number; workOrderNumber: string; customerName: string; defect: string; quotedValue: string;
@@ -33,10 +35,10 @@ type Props = {
   readOnly?: boolean;
 };
 
-const empty = (defect: string, value: string): Form => ({
+const empty = (defect: string, value: string, paymentTerms?: string | null): Form => ({
   service_code: "3312102 / 14.01", technical_report: defect, services_description: "",
   delivery_days: 20, billing_days: 21, billing_terms: "21 dias", warranty_months: 3, warranty_terms: "3 meses",
-  payment_terms: "TRANSFERÊNCIA, BOLETO E PIX.", validity_days: 30,
+  payment_terms: paymentTerms || "TRANSFERÊNCIA, BOLETO E PIX.", validity_days: 30,
   return_condition: "ORÇAMENTO NÃO APROVADO EM 30 DIAS: O EQUIPAMENTO SERÁ DEVOLVIDO.",
   consumer_clause: CONSUMER, supply_clause: SUPPLY, estimate_clause: ESTIMATE,
   discount_type: "none", discount_value: "0",
@@ -48,7 +50,7 @@ export function QuoteEditor(props: Props) {
   const { workOrderId, workOrderNumber, customerName, defect, quotedValue, equipmentType, manufacturer, model, serialNumber, power, voltage, readOnly = false } = props;
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
-  const [form, setForm] = useState<Form>(() => empty(defect, quotedValue));
+  const [form, setForm] = useState<Form>(() => empty(defect, quotedValue, props.customerPaymentTerms));
   type Busy = "save" | "delete" | "upload" | "emit" | "preview" | null;
   const [busy, setBusyState] = useState<Busy>(null);
   const busyRef = useRef<Busy>(null);
@@ -92,7 +94,7 @@ export function QuoteEditor(props: Props) {
     activeOrderId.current = workOrderId;
     editedSinceLoad.current = false;
     setInitializing(true); setDirty(false);
-    setSelected(null); setForm(empty(defect, quotedValue)); setShowMobileContext(false);
+    setSelected(null); setForm(empty(defect, quotedValue, props.customerPaymentTerms)); setShowMobileContext(false);
     let active = true;
     void load().then(() => { if (active) setInitializing(false); })
       .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "Falha ao carregar os rascunhos."); });
@@ -215,7 +217,7 @@ export function QuoteEditor(props: Props) {
     setBusy("delete"); setError(""); setNotice("");
     try {
       await apiClient.delete(`/laboratory/quotes/${selected}`);
-      setSelected(null); setForm(empty(defect, quotedValue));
+      setSelected(null); setForm(empty(defect, quotedValue, props.customerPaymentTerms));
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível excluir o rascunho.");
@@ -293,7 +295,7 @@ export function QuoteEditor(props: Props) {
     if (busyRef.current || initializing) return;
     if (!selectedQuote) {
       if (dirty && !window.confirm("Descartar as alterações ainda não salvas?")) return;
-      setSelected(null); setForm(empty(defect, quotedValue)); setError(""); return;
+      setSelected(null); setForm(empty(defect, quotedValue, props.customerPaymentTerms)); setError(""); return;
     }
     if (selectedQuote.status !== "emitted" && !selectedQuote.emitted_at) return;
     setBusy("save"); setError(""); setNotice("");
@@ -353,7 +355,7 @@ export function QuoteEditor(props: Props) {
       <div className="lab-quote-hero-meta"><span>{locked ? "EMITIDO" : "RASCUNHO"}</span><strong>{selectedQuote ? `Rev. ${String(selectedQuote.revision).padStart(2,"0")}` : "Nova revisão"}</strong></div>
     </header>
 
-    {!!quotes.length && <div className="lab-quote-revisions">{quotes.map((quote) => <button key={quote.id} className={selected === quote.id ? "active" : ""} disabled={!!busy} onClick={() => {if (busy) return; if (dirty && !window.confirm("Há alterações não salvas. Deseja descartá-las e abrir outra revisão?")) return; selectQuote(quote);}}>R{String(quote.revision).padStart(2,"0")} · {quote.status === "emitted" ? "Emitido" : "Rascunho"}{!readOnly && ` · ${money(Number(quote.total ?? 0))}`}</button>)}</div>}
+    {!!quotes.length && <div className="lab-quote-revisions">{quotes.map((quote) => <button key={quote.id} className={selected === quote.id ? "active" : ""} disabled={!!busy} onClick={() => {if (busy) return; if (dirty && !window.confirm("Há alterações não salvas. Deseja descartá-las e abrir outra revisão?")) return; selectQuote(quote);}}>R{String(quote.revision).padStart(2,"0")} · {quote.emailed_at ? "Orçamento enviado" : quote.status === "emitted" ? "Orçamento feito" : "Rascunho"}{!readOnly && ` · ${money(Number(quote.total ?? 0))}`}</button>)}</div>}
 
     {notice && <div className="lab-quote-save-confirmation" role="status">{notice}</div>}
     {initializing && <p role="status">Carregando as revisões do orçamento…</p>}
@@ -390,7 +392,7 @@ export function QuoteEditor(props: Props) {
 
     <section className="lab-quote-section">
       <div className="lab-quote-section-title"><span>03</span><div><strong>Condições comerciais</strong><small>Parâmetros resumidos na primeira página do PDF.</small></div></div>
-      <div className="lab-grid three"><Field disabled={editingBlocked} label="Código de serviço" value={form.service_code} onChange={(v) => editForm({...form, service_code:v})}/><NumberField disabled={editingBlocked} label="Prazo de execução (dias)" value={form.delivery_days} onChange={(v)=>editForm({...form,delivery_days:v})}/><Field disabled={editingBlocked} label="Prazo para faturamento" value={form.billing_terms} onChange={(v)=>editForm({...form,billing_terms:v})}/><Field disabled={editingBlocked} label="Garantia" value={form.warranty_terms} onChange={(v)=>editForm({...form,warranty_terms:v})}/><NumberField disabled={editingBlocked} label="Validade (dias)" value={form.validity_days} onChange={(v)=>editForm({...form,validity_days:v})}/><Field disabled={editingBlocked} label="Pagamento" value={form.payment_terms} onChange={(v)=>editForm({...form,payment_terms:v})}/></div>
+      <div className="lab-grid three"><Field disabled={editingBlocked} label="Código de serviço" value={form.service_code} onChange={(v) => editForm({...form, service_code:v})}/><NumberField disabled={editingBlocked} label="Prazo de execução (dias)" value={form.delivery_days} onChange={(v)=>editForm({...form,delivery_days:v})}/><Field disabled={editingBlocked} label="Prazo para faturamento" value={form.billing_terms} onChange={(v)=>editForm({...form,billing_terms:v})}/><Field disabled={editingBlocked} label="Garantia" value={form.warranty_terms} onChange={(v)=>editForm({...form,warranty_terms:v})}/><NumberField disabled={editingBlocked} label="Validade (dias)" value={form.validity_days} onChange={(v)=>editForm({...form,validity_days:v})}/><Field disabled={editingBlocked || Boolean(selected ? selectedQuote?.payment_terms_fixed : props.customerPaymentTerms)} label="Condição de pagamento" value={form.payment_terms} onChange={(v)=>editForm({...form,payment_terms:v})}/></div>
       <label>Condição de devolução<textarea disabled={editingBlocked} rows={2} value={form.return_condition} onChange={(e)=>editForm({...form,return_condition:e.target.value})}/></label>
     </section>
 
@@ -404,6 +406,7 @@ export function QuoteEditor(props: Props) {
     </section>
 
     {!locked && dirty && <p className="lab-quote-unsaved" role="status">Alterações pendentes. Clique em <strong>Salvar rascunho</strong> para gravar valores, legendas e fotos.</p>}
+    {selectedQuote?.emitted_at && !readOnly && <QuoteEmailPanel key={selectedQuote.id} endpoint={`/laboratory/quotes/${selectedQuote.id}/email`} onSent={() => { void load(selectedQuote.id); void props.onWorkOrderChanged?.(); }} />}
     <footer className="lab-quote-footer">{!readOnly && <><ActionButton variant="danger" loading={busy==="delete"} icon={<Trash2 size={17}/>} disabled={!selected || locked || !!busy} onClick={()=>void remove()}>{busy==="delete"?"Excluindo...":"Excluir rascunho"}</ActionButton>{(!selectedQuote || selectedQuote.status === "emitted" || Boolean(selectedQuote.emitted_at)) && <ActionButton variant="secondary" icon={<FilePlus2 size={17}/>} disabled={!!busy} onClick={()=>void newRevision()}>Nova revisão</ActionButton>}</>}<span/>{!readOnly && <ActionButton variant="secondary" icon={<Eye size={17}/>} disabled={!!busy} onClick={()=>void openPdf(true)}>Visualizar PDF</ActionButton>}{!readOnly && <><ActionButton loading={busy==="save" || busy==="emit"} success={saved} icon={<Save size={17}/>} disabled={locked || !!busy} onClick={()=>void save()}>{saved?"Orçamento salvo":"Salvar rascunho"}</ActionButton><ActionButton loading={busy==="emit"} icon={<FileDown size={17}/>} disabled={!!busy} onClick={()=>void openPdf(false)}>{locked ? "Baixar PDF emitido" : "Salvar e emitir PDF"}</ActionButton></>}</footer>
   </div>;
 }

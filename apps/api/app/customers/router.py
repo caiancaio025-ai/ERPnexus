@@ -307,7 +307,7 @@ async def update_customer(
     customer_id: int, payload: CustomerUpdate, db: DbSession, user: CurrentUser
 ):
     customer = await _customer_or_404(db, customer_id)
-    for field, value in payload.model_dump().items():
+    for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(customer, field, value)
     await notify_activity(db, actor=user, activity_module="comercial", action="customer_updated",
         title="Cadastro de cliente atualizado", message=f"{user.name} atualizou {customer.legal_name}.",

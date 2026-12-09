@@ -139,7 +139,7 @@ def grouped_quote_pdf(snapshot: dict) -> bytes:
     conditions.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), LIGHT), ("GRID", (0, 0), (-1, -1), .45, GRID),
                                    ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 4),
                                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
-    story.extend([conditions, Spacer(1, 7), Paragraph(f"<b>Formas de pagamento:</b> {_safe(data['payment_terms'])}", body),
+    story.extend([conditions, Spacer(1, 7), Paragraph(f"<b>Condições de pagamento:</b> {_safe(data['payment_terms'])}", body),
                   Paragraph(_safe(data['return_condition']), clause), Spacer(1, 10),
                   _section_title("TERMOS E CONDIÇÕES DA PROPOSTA", heading), Spacer(1, 6)])
     for title, key in (("Garantia legal / Código de Defesa do Consumidor", "consumer_clause"),

@@ -114,7 +114,7 @@ async def test_quote_edit_and_emit_are_serialized_and_revisions_reuse_draft(post
     assert {row.json()["revision"] for row in revisions} == {2}
     assert len({row.json()["id"] for row in revisions}) == 1
     updated = (await client.get(f"/laboratory/work-orders/{order['id']}")).json()
-    assert "quote_sent" in updated["substatuses"]
+    assert "quote_sent" not in updated["substatuses"]
     assert updated["version"] == order["version"] + 1
 
 
@@ -142,3 +142,52 @@ async def test_parallel_commercial_revisions_reuse_next_family_revision(postgres
     third = await client.post(f"/commercial/quotes/{original['id']}/revision")
     assert third.status_code == 201, third.text
     assert third.json()["revision"] == 3
+
+
+
+@pytest.mark.asyncio
+async def test_quote_email_requires_issue_and_records_only_selected_recipients(postgres_client, monkeypatch):
+    from app import quote_email
+
+    client = postgres_client
+    company = "universo_eletronica"
+    customer = (await client.post("/laboratory/customers", json={
+        "company_code": company, "legal_name": f"Cliente SMTP {uuid4().hex[:8]}",
+        "email": "compras@example.test",
+    })).json()
+    response = await client.post(f"/customers/{customer['id']}/contacts", json={
+        "name": "Manutenção", "email": "manutencao@example.test",
+    })
+    assert response.status_code == 201, response.text
+    order = (await client.post("/laboratory/work-orders", json={
+        "company_code": company, "customer_id": customer["id"], "customer_name": customer["legal_name"],
+        "reported_defect": "Teste do orçamento por e-mail",
+    })).json()
+    quotes_url = f"/laboratory/work-orders/{order['id']}/quotes"
+    quote = (await client.post(quotes_url, json=quote_payload())).json()
+    url = f"/laboratory/quotes/{quote['id']}"
+    selection = {"recipients": ["manutencao@example.test"]}
+    assert (await client.post(url + "/email", json=selection)).status_code == 409
+    issued = await client.post(url + "/emit")
+    assert issued.status_code == 200
+    assert (await client.get(quotes_url)).json()[0]["emailed_at"] is None
+    assert (await client.post(url + "/email", json={"recipients": ["outro@example.test"]})).status_code == 422
+    monkeypatch.setattr(quote_email.settings, "smtp_host", "localhost")
+    monkeypatch.setattr(quote_email.settings, "smtp_from", "erp@example.test")
+    sent = []
+
+    def accept(settings, message, recipients):
+        assert recipients == selection["recipients"]
+        assert next(message.iter_attachments()).get_payload(decode=True) == issued.content
+        sent.append(message)
+        return dict.fromkeys(recipients, "accepted")
+
+    monkeypatch.setattr(quote_email, "transmit", accept)
+    first = await client.post(url + "/email", json=selection)
+    assert first.status_code == 200, first.text
+    assert [(row["email"], row["status"]) for row in first.json()["history"]] == [
+        ("manutencao@example.test", "accepted")]
+    assert (await client.post(url + "/email", json=selection)).status_code == 200
+    assert len(sent) == 1
+    assert (await client.get(quotes_url)).json()[0]["emailed_at"]
+    assert "quote_sent" in (await client.get(f"/laboratory/work-orders/{order['id']}")).json()["substatuses"]

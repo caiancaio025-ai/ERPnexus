@@ -93,6 +93,7 @@ export type WorkflowOption = {
 };
 
 export type Customer = {
+  quote_payment_terms?: string | null;
   id: number; company_code: CompanyCode; document: string | null; legal_name: string;
   trade_name: string | null; phone: string | null; email: string | null; address: string | null;
   city: string | null; state: string | null; is_active: boolean;
@@ -139,6 +140,8 @@ export type WorkOrderSummary = {
 export type QuoteItem = { id?: number; position?: number; description: string; quantity: string; unit_value: string | null };
 export type QuotePhoto = { id?: number; document_id: number; position: number; caption: string | null; original_name: string; mime_type: string };
 export type Quote = {
+  emailed_at?: string | null;
+  payment_terms_fixed?: boolean;
   id: number; work_order_id: number; revision: number; status: string; service_code: string;
   technical_report: string; services_description: string | null; delivery_days: number;
   billing_days: number; billing_terms: string | null;

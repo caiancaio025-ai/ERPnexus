@@ -3,7 +3,7 @@ export type CommercialPurpose = "rental_sale" | "preventive";
 export type QuoteType = "sale" | "rental" | "preventive";
 
 export type CustomerLite = {
-  id: number; company_code: string; document: string | null; legal_name: string; trade_name: string | null;
+  id: number; company_code: string; document: string | null; legal_name: string; quote_payment_terms?: string | null; trade_name: string | null;
   phone: string | null; email: string | null; city: string | null; state: string | null; is_active: boolean;
 };
 
@@ -28,6 +28,8 @@ export type CommercialQuoteItem = {
 };
 
 export type CommercialQuote = {
+  emailed_at?: string | null;
+  payment_terms_fixed?: boolean;
   id: number; quote_number: string; quote_type: QuoteType; company_code: CompanyCode; customer_id: number; customer_name: string;
   revision: number; status: string; issue_date: string; valid_until: string | null; title: string | null; intro_text: string | null;
   notes: string | null; payment_terms: string | null; delivery_terms: string | null; warranty_terms: string | null;

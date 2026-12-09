@@ -12,6 +12,14 @@ x-api-environment: &api-environment
   ALLOWED_HOSTS: localhost,127.0.0.1,api,web,bootstrap
   CORS_ORIGINS: http://127.0.0.1:${SENTICO_V48_TEST_PORT:-5185},http://localhost:${SENTICO_V48_TEST_PORT:-5185}
   STORAGE_ROOT: /app/storage
+  SMTP_HOST: "${SMTP_HOST:-}"
+  SMTP_PORT: "${SMTP_PORT:-587}"
+  SMTP_SECURITY: "${SMTP_SECURITY:-starttls}"
+  SMTP_FROM: "${SMTP_FROM:-}"
+  SMTP_USERNAME: "${SMTP_USERNAME:-}"
+  SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+  SMTP_TIMEZONE: "${SMTP_TIMEZONE:-America/Sao_Paulo}"
+  SMTP_LOGO_DIRECTORY: "${SMTP_LOGO_DIRECTORY:-}"
   SESSION_COOKIE_NAME: sentico_v48_teste_local_session
   TRACKING_BASE_URL: http://127.0.0.1:${SENTICO_V48_TEST_PORT:-5185}/api/e
   SENTICO_DEV_TEST_ACCOUNT: "0"

@@ -19,7 +19,7 @@ _STATUS_LABELS = {
     "awaiting_analysis": "Aguardando análise",
     "in_analysis": "Analisado",
     "awaiting_quote": "Aguardando orçamento",
-    "quote_sent": "Orçamento enviado",
+    "quote_sent": "Envio registrado antes do SMTP",
     "awaiting_approval": "Aguardando aprovação",
     "approved": "Aprovado",
     "rejected": "Reprovado",
@@ -34,6 +34,7 @@ _STATUS_LABELS = {
 }
 
 _SUBSTATUS_LABELS = {
+    "quote_issued_legacy": "Orçamento registrado antes do envio por e-mail",
     "quote_sent": "Orçamento enviado",
     "awaiting_delivery": "Ag. entregar",
     "delivered": "Entregue",

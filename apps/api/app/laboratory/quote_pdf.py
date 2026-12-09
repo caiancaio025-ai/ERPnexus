@@ -386,7 +386,7 @@ def quote_pdf(
     ]))
     story += [conditions, Spacer(1, 7)]
     story += [
-        Paragraph(f"<b>Formas de Pagamento:</b> {_safe(quote.payment_terms)}", body),
+        Paragraph(f"<b>Condições de pagamento:</b> {_safe(quote.payment_terms)}", body),
         Paragraph(f"<font color='#667788'>({_safe(quote.return_condition)})</font>", body),
         Spacer(1, 11),
         _section_title("TERMOS E CONDIÇÕES DA PROPOSTA", clause_heading),

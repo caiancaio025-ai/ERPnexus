@@ -61,10 +61,10 @@ def test_backend_preserves_historical_statuses_and_substatuses() -> None:
     assert 'action="substatus_changed"' in source
 
 
-def test_quote_emission_marks_quote_sent_substatus() -> None:
+def test_quote_emission_leaves_sending_to_smtp() -> None:
     source = ROUTER.read_text(encoding="utf-8")
 
-    assert 'code="quote_sent"' in source
+    assert 'code="quote_sent"' not in source[source.index('async def quote_pdf_endpoint'):]
     assert 'active=True' in source
     assert 'if not preview and quote.emitted_at is None:' in source
 

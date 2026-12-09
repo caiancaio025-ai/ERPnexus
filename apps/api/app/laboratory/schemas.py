@@ -38,6 +38,7 @@ class CustomerOutput(BaseModel):
     company_code: str
     document: str | None
     legal_name: str
+    quote_payment_terms: str | None = None
     trade_name: str | None
     phone: str | None
     email: str | None
@@ -672,6 +673,8 @@ class QuoteInput(BaseModel):
 
 
 class QuoteOutput(BaseModel):
+    emailed_at: datetime | None = None
+    payment_terms_fixed: bool = False
     model_config = ConfigDict(from_attributes=True)
 
     id: int
