@@ -218,3 +218,26 @@ async def test_os_filters_combine_custom_status_and_active_substatus(postgres_cl
     removed = await client.post(flag_url, json={"version": flagged.json()["version"], "active": False})
     assert removed.status_code == 200, removed.text
     assert (await client.get("/laboratory/work-orders", params=filters)).json()["total"] == 0
+
+
+
+@pytest.mark.asyncio
+async def test_frozen_quote_without_customer_cannot_be_sent_after_linking(postgres_client):
+    client = postgres_client
+    order = await new_work_order(client)
+    order_url = f"/laboratory/work-orders/{order['id']}"
+    draft = await client.post(order_url + "/quotes", json=quote_payload())
+    assert draft.status_code == 201, draft.text
+    quote_url = f"/laboratory/quotes/{draft.json()['id']}"
+    assert (await client.post(quote_url + "/emit")).status_code == 200
+    customer = await client.post("/laboratory/customers", json={
+        "company_code": order["company_code"], "legal_name": "Cliente vinculado posteriormente",
+        "email": "compras@example.test",
+    })
+    assert customer.status_code == 201, customer.text
+    version = (await client.get(order_url)).json()["version"]
+    linked = await client.patch(order_url, json={"version": version, "customer_id": customer.json()["id"],
+                                                "customer_name": customer.json()["legal_name"]})
+    assert linked.status_code == 200, linked.text
+    send = await client.post(quote_url + "/email", json={"recipients": ["compras@example.test"]})
+    assert send.status_code == 409 and "nova revisão" in send.json()["detail"]

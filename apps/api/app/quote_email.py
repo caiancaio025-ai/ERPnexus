@@ -81,6 +81,10 @@ def register(prefix, module, model):
             if quote is None:
                 raise HTTPException(404, "Orçamento não encontrado.")
             order = await lab._work_order_or_404(db, quote.work_order_id)
+            if quote.issued_customer_id is None:
+                frozen = await db.scalar(select(LaboratoryQuote.issued_pdf.is_not(None)).where(LaboratoryQuote.id == quote_id))
+                if frozen:
+                    raise HTTPException(409, "Esta revisão foi emitida sem cliente vinculado. Vincule o cliente à OS e emita uma nova revisão.")
             customer_id = quote.issued_customer_id or order.customer_id
             if customer_id != order.customer_id:
                 raise HTTPException(409, "O cliente da OS mudou após a emissão. Emita uma nova revisão.")

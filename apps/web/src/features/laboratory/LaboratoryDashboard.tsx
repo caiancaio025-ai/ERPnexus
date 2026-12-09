@@ -175,7 +175,9 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
   const [monthFilter, setMonthFilter] = useState<number | "all">(now.getMonth() + 1);
   const [yearFilter, setYearFilter] = useState(now.getFullYear());
   const [availableYears, setAvailableYears] = useState<number[]>([now.getFullYear()]);
-  const [periodReady, setPeriodReady] = useState(false);
+  const [periodCompany, setPeriodCompany] = useState<typeof company | null>(null);
+  const periodReady = periodCompany === company;
+  const searchAcrossMonths = useRef(Boolean(new URLSearchParams(window.location.search).get("busca")?.trim()));
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
   const [page, setPage] = useState(1);
@@ -249,21 +251,31 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
     }
   }
 
-  async function loadPeriods() {
-    setError("");
-    try {
-      const companyQuery = company === "all" ? "" : `?company_code=${company}`;
-      const periods = await apiClient.get<LaboratoryPeriods>(`/laboratory/periods${companyQuery}`);
-      setMonthFilter(periods.latest_month);
-      setYearFilter(periods.latest_year);
-      setAvailableYears(periods.years.length ? periods.years : [periods.latest_year]);
-      setPage(1);
-      setPeriodReady(true);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Falha ao carregar períodos do Laboratório.");
-      setPeriodReady(true);
+  useEffect(() => {
+    let active = true;
+    ++listSequenceRef.current;
+    setPeriodCompany(null);
+    async function loadPeriods() {
+      setError("");
+      try {
+        const companyQuery = company === "all" ? "" : `?company_code=${company}`;
+        const periods = await apiClient.get<LaboratoryPeriods>(`/laboratory/periods${companyQuery}`);
+        if (!active) return;
+        setMonthFilter(searchAcrossMonths.current ? "all" : periods.latest_month);
+        searchAcrossMonths.current = false;
+        setYearFilter(periods.latest_year);
+        setAvailableYears(periods.years.length ? periods.years : [periods.latest_year]);
+        setPage(1);
+        setPeriodCompany(company);
+      } catch (reason) {
+        if (!active) return;
+        setError(reason instanceof Error ? reason.message : "Falha ao carregar períodos do Laboratório.");
+        setPeriodCompany(company);
+      }
     }
-  }
+    void loadPeriods();
+    return () => { active = false; };
+  }, [company]);
 
   async function load() {
     if (!periodReady) return;
@@ -282,16 +294,15 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
         apiClient.get<WorkflowOption[]>("/laboratory/workflow-options?include_inactive=true"),
       ]);
       if (sequence !== listSequenceRef.current) return;
+      if (substatusFilter && !workflowData.some(option => option.kind === "substatus" && option.is_active && option.code === substatusFilter)) {
+        setSubstatusFilter(""); setPage(1);
+      }
       setSummary(summaryData); setPageData(orders); setCustomers(customerData); setTechnicians(technicianData); setWorkflowOptions(workflowData);
     } catch (reason) { if (sequence === listSequenceRef.current) setError(reason instanceof Error ? reason.message : "Falha ao carregar o Laboratório."); }
     finally { if (sequence === listSequenceRef.current) setLoading(false); }
   }
 
   useEffect(() => { void loadMasterData(); }, []);
-  useEffect(() => {
-    setPeriodReady(false);
-    void loadPeriods();
-  }, [company]);
   useEffect(() => { if (periodReady) void load(); }, [query, periodReady]);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

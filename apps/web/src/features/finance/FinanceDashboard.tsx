@@ -350,9 +350,11 @@ export function FinanceDashboard({ user, onLogout }: Props) {
 
   async function loadData() {
     const requestId = ++requestSequence.current;
-    if (!startDate || !endDate) return;
-    if (endDate < startDate) {
-      setIncomeTotals(null); setSummary(null); setEntries([]); setEntryPagination({ total: 0, pages: 0, pageSize: 50 }); setError("A data final não pode ser anterior à data inicial.");
+    if (!startDate || !endDate || endDate < startDate) {
+      setLoading(false);
+      setIncomeTotals(null); setSummary(null); setEntries([]); setAudit([]);
+      setEntryPagination({ total: 0, pages: 0, pageSize: 50 });
+      setError(!startDate || !endDate ? "Informe as datas inicial e final." : "A data final não pode ser anterior à data inicial.");
       return;
     }
     setLoading(true); setError("");
@@ -374,7 +376,10 @@ export function FinanceDashboard({ user, onLogout }: Props) {
       setEntries(nextEntries.items);
       setEntryPagination({ total: nextEntries.total, pages: nextEntries.pages, pageSize: nextEntries.page_size });
       if (isLedger && nextEntries.page !== entryPage) setEntryPage(nextEntries.page);
-      if (view === "audit") setAudit(await apiClient.request<AuditEvent[]>(`/api/finance/audit?start_date=${startDate}&end_date=${endDate}`));
+      if (view === "audit") {
+        const events = await apiClient.request<AuditEvent[]>(`/api/finance/audit?start_date=${startDate}&end_date=${endDate}`);
+        if (requestId === requestSequence.current) setAudit(events);
+      }
     } catch (reason) {
       if (requestId !== requestSequence.current) return;
       setIncomeTotals(null); setSummary(null); setEntries([]); setEntryPagination({ total: 0, pages: 0, pageSize: 50 });
