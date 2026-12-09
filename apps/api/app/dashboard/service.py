@@ -24,7 +24,7 @@ from app.dashboard.schemas import (
 )
 from app.finance.models import FinancialEntry
 from app.laboratory.models import LaboratoryQuote, LaboratoryWorkOrder
-from app.laboratory.service import TERMINAL_STATUSES
+from app.laboratory.service import TERMINAL_STATUSES, personal_pending_orders
 from app.notifications.models import Notification
 from app.purchasing.material_models import MaterialRequest
 from app.purchasing.models import PurchaseOrder
@@ -342,6 +342,11 @@ async def build_summary(user: User, db: AsyncSession,
     alerts = [Alert(key="unread_notifications", label="Notificações não lidas",
                     value=unread_notifications, detail="Abrir central de notificações",
                     tone="warning" if unread_notifications else "info", target="/notificacoes")]
+    if audience == "lab":
+        total = await db.scalar(select(func.count(LaboratoryWorkOrder.id)).where(*personal_pending_orders(user.id)))
+        alerts.append(Alert(key="my_equipment", label="Meus equipamentos pendentes",
+                            value=total or 0, detail="Ver minhas OS em aberto", tone="info",
+                            target="/laboratorio?minhas=1"))
     if visible_quotes:
         alerts.append(Alert(key="quotes_pending", label="Orçamentos a fazer",
                             value=next(q.total for q in queues if q.key == "quotes_pending"),

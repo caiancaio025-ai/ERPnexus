@@ -31,7 +31,7 @@ NEW_WEB = "sha256:" + "d" * 64
 PG_IMAGE = "sha256:" + "e" * 64
 OLD_TAG = "v47-fixture"
 BASE_REVISION = "20261123_02"
-TARGET_REVISION = "20261126_04"
+TARGET_REVISION = "20261209_01"
 
 
 class UpdaterSandbox:
@@ -262,9 +262,9 @@ def test_failed_backup_restarts_old_api_without_switching_images_or_environment(
 def test_success_backs_up_before_switch_and_keeps_database_and_upload_volumes(updater: UpdaterSandbox):
     result = updater.run()
     assert result.returncode == 0, updater.details(result)
-    assert "SENTICO_V48_ATUALIZADO=OK" in result.stdout
+    assert "SENTICO_V49_ATUALIZADO=OK" in result.stdout
     new_tag = (updater.app / ".tag").read_text().strip()
-    assert new_tag.startswith(f"v48-{updater.commit[:12]}-")
+    assert new_tag.startswith(f"v49-{updater.commit[:12]}-")
     assert (updater.app / ".env.production").read_text() == updater.old_env.replace(f"TAG={OLD_TAG}\n", f"TAG={new_tag}\n")
     assert (updater.app / ".tag").read_text() == new_tag + "\n"
     assert (updater.app / ".env.production").stat().st_mode & 0o777 == 0o600
@@ -326,7 +326,7 @@ def test_post_switch_failure_restores_exact_old_images_and_environment_without_d
     assert "RETORNO_APLICACAO_ANTERIOR=OK" in result.stdout, updater.details(result)
     swaps = updater.compose_events("up")
     assert len(swaps) == 2, updater.details(result)
-    assert swaps[0]["tag"].startswith(f"v48-{updater.commit[:12]}-")
+    assert swaps[0]["tag"].startswith(f"v49-{updater.commit[:12]}-")
     assert f"TAG={swaps[0]['tag']}\n" in swaps[0]["env"]
     assert swaps[1]["tag"].startswith("rollback-")
     assert swaps[1]["env"] == updater.old_env
@@ -346,14 +346,14 @@ def test_public_proxy_failure_keeps_verified_v48_running_and_returns_distinct_st
     result = updater.run("public")
     assert result.returncode == 2, updater.details(result)
     assert "public" in updater.state.get("injected_failures", []), updater.details(result)
-    assert "V48_INTERNA=OK" in result.stderr
+    assert "V49_INTERNA=OK" in result.stderr
     assert "ACESSO_PUBLICO=NAO_CONFIRMADO" in result.stderr
     assert "RETORNO_APLICACAO_ANTERIOR" not in result.stdout
     assert len(updater.compose_events("up")) == 1
     assert updater.state["containers"][API]["Image"] == NEW_API
     assert updater.state["containers"][WEB]["Image"] == NEW_WEB
     assert updater.state["caddy"] == updater.initial_caddy
-    assert (updater.app / ".tag").read_text().startswith(f"v48-{updater.commit[:12]}-")
+    assert (updater.app / ".tag").read_text().startswith(f"v49-{updater.commit[:12]}-")
     updater.assert_data_untouched(revision=TARGET_REVISION)
 
 
@@ -377,7 +377,7 @@ def test_repeating_same_commit_uses_new_tag_and_can_restore_previous_successful_
     assert "RETORNO_APLICACAO_ANTERIOR=OK" in second.stdout, updater.details(second)
     builds = updater.compose_events("build")
     assert len(builds) == 2 and builds[0]["tag"] != builds[1]["tag"]
-    assert all(e["tag"].startswith(f"v48-{updater.commit[:12]}-") for e in builds)
+    assert all(e["tag"].startswith(f"v49-{updater.commit[:12]}-") for e in builds)
     state = updater.state
     assert state["images"][f"sentico-green-api:{previous_reference}"] == NEW_API
     assert state["images"][f"sentico-green-web:{previous_reference}"] == NEW_WEB
@@ -436,7 +436,7 @@ def test_already_migrated_database_is_verified_without_reapplying_migration(upda
     updater.assert_data_untouched(revision=TARGET_REVISION)
 
 
-@pytest.mark.parametrize("previous_revision", ["20261126_01", "20261126_02", "20261126_03"])
+@pytest.mark.parametrize("previous_revision", ["20261126_01", "20261126_02", "20261126_03", "20261126_04"])
 def test_previous_v48_releases_upgrade_preserving_existing_volumes(updater: UpdaterSandbox, previous_revision):
     state = updater.state
     state["revision"] = previous_revision

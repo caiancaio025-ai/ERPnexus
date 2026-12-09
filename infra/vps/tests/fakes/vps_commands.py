@@ -17,7 +17,7 @@ API = f"{PROJECT}-api-1"
 WEB = f"{PROJECT}-web-1"
 DB = f"{PROJECT}-db-1"
 GATEWAY = f"{PROJECT}-gateway-1"
-TARGET_REVISION = "20261126_04"
+TARGET_REVISION = "20261209_01"
 tool = Path(sys.argv[0]).name
 args = sys.argv[1:]
 state_path = Path(os.environ["SENTICO_FAKE_STATE"])
@@ -75,7 +75,7 @@ def env_tag():
 
 def html():
     original = state["images"][f"sentico-green-web:{state['old_tag']}"]
-    release = "47" if state["containers"][WEB]["Image"] == original else "48"
+    release = "47" if state["containers"][WEB]["Image"] == original else "49"
     return (
         f'<!doctype html><html><head><script type="module" src="/assets/index-v{release}.js"></script>'
         f'<link rel="stylesheet" href="/assets/index-v{release}.css"></head><body>Fixture V{release}</body></html>\n'
@@ -137,7 +137,7 @@ def compose(command):
         unsupported()
     if operation == "build" and command[1:] == ["api", "web"]:
         fail_if("build")
-        assert tag.startswith("v48-"), tag
+        assert tag.startswith("v49-"), tag
         state["images"][f"sentico-green-api:{tag}"] = state["new_api"]
         state["images"][f"sentico-green-web:{tag}"] = state["new_web"]
         done("Fixture build complete")
@@ -183,7 +183,7 @@ def compose(command):
             state["containers"][name]["Image"] = image
             state["containers"][name]["Config"]["Image"] = reference
             state["containers"][name]["State"]["Running"] = True
-            if tag.startswith("v48-") and service == "api":
+            if tag.startswith("v49-") and service == "api":
                 fail_if("switch")  # A realistic partial replacement: API changed, web still old.
         done()
     unsupported()
@@ -390,10 +390,10 @@ def curl():
         if not public and not bypass and state["containers"][API]["Image"] == state["new_api"]:
             fail_if("released-gateway")
         original = state["images"][f"sentico-green-api:{state['old_tag']}"]
-        version = "47" if state["containers"][API]["Image"] == original else "48"
-        revision = "v48-20261126-faturamento-estoque" if version == "48" else "legacy"
+        version = "47" if state["containers"][API]["Image"] == original else "49"
+        revision = "v49-20261209-laboratorio" if version == "49" else "legacy"
         if state["failure"] == "gateway-stale-release" and bypass:
-            revision = "v48-previous"
+            revision = "v49-previous"
             state.setdefault("injected_failures", []).append("gateway-stale-release")
         body = json.dumps({"version": version, "revision": revision}).encode()
     elif "/assets/" in url:

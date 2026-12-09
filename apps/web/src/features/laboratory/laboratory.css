@@ -1290,3 +1290,6 @@ html[data-sentico-theme="claro"] .lab-quote-editor .lab-quote-save-confirmation 
   cursor: pointer;
 }
 .lab-alert .lab-reload-detail:disabled { opacity: .6; cursor: wait; }
+
+.lab-grid .lab-team-member { display:flex; align-items:center; gap:.5rem; }
+.lab-grid .lab-team-member input { width:auto; min-height:0; }

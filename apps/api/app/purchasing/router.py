@@ -375,6 +375,35 @@ async def purchase_stock_options(
     }
 
 
+async def _confirm_linked_request(db, purchase, user):
+    requests = list((await db.scalars(select(MaterialRequest).where(
+        MaterialRequest.company_code == purchase.company_code,
+        MaterialRequest.purchase_reference == purchase.code,
+        MaterialRequest.status.in_(("purchased", "in_transit", "received", "delivered_to_lab")),
+    ).limit(2).with_for_update().execution_options(populate_existing=True))).all())
+    if len(requests) > 1:
+        raise HTTPException(409, "Mais de uma solicitação vinculada. Confira a referência de compra.")
+    if not requests or requests[0].status in {"received", "delivered_to_lab"}:
+        return
+    request = requests[0]
+    await receive_purchase(db, source="request", source_id=request.id, linked_source_id=purchase.id,
+        company_code=request.company_code, name=request.item_name, quantity=request.quantity,
+        unit_cost=Decimal(request.unit_cost or 0), user_id=user.id, source_code=request.code,
+        destination=request.inventory_destination or purchase.inventory_destination,
+        target_item_id=request.inventory_item_id or purchase.inventory_item_id,
+        stock_name=request.inventory_name or purchase.inventory_name,
+        stock_mode=request.inventory_mode, stock_serial=request.inventory_serial,
+        stock_category=request.inventory_category, stock_format_id=request.inventory_format_id,
+        stock_details=request.inventory_details)
+    previous = request.status
+    request.status = "received"
+    apply_status_timestamps(request, previous, request.status, user.id)
+    db.add(material_event(request, user_id=user.id, event_type="status_changed",
+                          previous=previous, target=request.status, note=f"Recebimento do pedido {purchase.code}."))
+    await sync_parts_status(db, request, user.id)
+    await recalculate_work_order_parts_cost(db, request.work_order_id)
+
+
 @router.post("/orders", response_model=PurchaseOutput, status_code=status.HTTP_201_CREATED)
 async def create_order(
     payload: PurchaseInput,
@@ -419,6 +448,7 @@ async def create_order(
             stock_category=purchase.inventory_category,
             stock_format_id=purchase.inventory_format_id,
             stock_details=purchase.inventory_details)
+        await _confirm_linked_request(db, purchase, user)
     db.add(_audit(purchase, "created", f"Compra criada: {purchase.code}", user.id))
     await purchase_order_activity(db, actor=user, purchase=purchase,
         action="purchase_received" if purchase.status == "delivered" else "purchase_created",
@@ -519,6 +549,7 @@ async def update_order(
             stock_category=purchase.inventory_category,
             stock_format_id=purchase.inventory_format_id,
             stock_details=purchase.inventory_details)
+        await _confirm_linked_request(db, purchase, user)
     db.add(_audit(purchase, "updated", f"Compra editada: {purchase.code}", user.id))
     await purchase_order_activity(db, actor=user, purchase=purchase,
         action="purchase_received" if previous_status != "delivered" and purchase.status == "delivered" else "purchase_updated",
@@ -671,6 +702,7 @@ from app.purchasing.material_schemas import (
     MaterialRequestUpdate,
 )
 from app.purchasing.material_service import (
+    sync_parts_status,
     apply_status_timestamps,
     event as material_event,
     next_material_request_code,
@@ -888,6 +920,8 @@ async def update_material_request(
         message=f"{user.name} {'alterou o status' if previous != request.status else 'atualizou os dados'} da solicitação de {request.quantity}x {request.item_name}.",
         severity="success" if request.status in {"approved", "purchased", "received", "delivered_to_lab"} else "info",
         details=payload.note)
+    if previous != request.status:
+        await sync_parts_status(db, request, user.id)
     await recalculate_work_order_parts_cost(db, request.work_order_id)
     await db.flush()
     await db.refresh(request)

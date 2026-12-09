@@ -23,7 +23,7 @@ _STATUS_LABELS = {
     "awaiting_approval": "Aguardando aprovação",
     "approved": "Aprovado",
     "rejected": "Reprovado",
-    "awaiting_parts": "Aguardando peças",
+    "awaiting_parts": "Ag. peça", "awaiting_repair": "Ag. Reparo",
     "in_repair": "Em reparo",
     "in_testing": "Em testes",
     "completed": "Liberado",

@@ -1,0 +1,12 @@
+SÊNTICO v49 | Fluxo do laboratório
+
+Em Laboratório > Configurações > Técnicos, ADM ou Gestão deve selecionar a conta de acesso de cada técnico. O painel usa essa conta para identificar as OS.
+
+Na abertura da OS ou na aba Status, selecione o técnico principal e marque os outros responsáveis. Para entrar na equipe com seu próprio login, escolha Assumir equipamento na aba Status e salve. Quando houver troca de responsável entre a análise e a conclusão, salve o técnico principal antes de aplicar o status da nova etapa. O histórico registra o principal ao marcar Analisado, Concluído ou Liberado.
+
+Em Materiais > Solicitar compra, envie cada item da OS. A OS passa para Ag. peça. Em Compras, confirme o recebimento físico da solicitação ou do pedido corretamente referenciado. A aba Chegada de peças mostra os itens, quantidades e datas. Quando todas as solicitações ativas tiverem sido recebidas, a OS passa para Ag. Reparo. Solicitações recusadas ou canceladas ficam visíveis e saem da contagem. Se todas forem recusadas ou canceladas, a equipe decide o próximo status.
+
+No painel inicial do técnico, Meus equipamentos pendentes abre suas OS de qualquer período, inclusive as compartilhadas e as que retornaram em garantia. As OS concluídas, liberadas para retirada, entregues, faturadas, canceladas, sem conserto ou inativas saem da lista.
+
+Atualização a partir da v48
+O pacote inclui a API, a interface web e a migração Alembic 20261209_01. O atualizador existente em infra/vps/atualizar.sh e o inicializador de teste local incluído neste pacote já apontam para essa revisão. Em instalações com implantação própria, aplique a migração com a nova imagem da API e publique também a nova interface. A nova tabela guarda os técnicos adicionais, preservando o responsável principal das OS existentes. A migração não reclassifica em massa OS antigas.

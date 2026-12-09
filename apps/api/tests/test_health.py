@@ -22,5 +22,5 @@ def test_ready() -> None:
 def test_version_identifies_installed_release_without_caching() -> None:
     response = client.get("/health/version")
     assert response.status_code == 200
-    assert response.json()["version"] == "48"
+    assert response.json()["version"] == "49"
     assert response.headers["Cache-Control"] == "no-store"

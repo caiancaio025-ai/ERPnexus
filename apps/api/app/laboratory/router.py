@@ -439,6 +439,7 @@ def _to_work_order_output(
         reported_defect=work_order.reported_defect,
         entry_condition=work_order.entry_condition,
         accessories_received=work_order.accessories_received,
+        additional_technician_ids=work_order.additional_technician_ids,
         assigned_technician_id=work_order.assigned_technician_id,
         opened_at=work_order.opened_at,
         completed_at=work_order.completed_at,
@@ -1167,6 +1168,13 @@ async def _active_technician_with_name(
 
 
 
+@router.get("/technician-accounts")
+async def technician_accounts(user: User = CURRENT_USER_DEP, db: AsyncSession = DB_DEP):
+    _require_technician_management(user)
+    rows = (await db.execute(select(User.id, User.name, User.username).where(User.is_active.is_(True)).order_by(User.name))).all()
+    return [dict(row._mapping) for row in rows]
+
+
 @router.get("/technicians", response_model=list[TechnicianOutput])
 async def list_technicians(
     company_code: CompanyCode | None = QUERY_COMPANY_CODE,
@@ -1226,7 +1234,7 @@ async def update_technician(
             status_code=409,
             detail=f"Já existe outro técnico ativo com este nome: {duplicate.name}.",
         )
-    for field, value in payload.model_dump().items():
+    for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(technician, field, value)
     await db.commit()
     await db.refresh(technician)
@@ -1341,6 +1349,7 @@ async def deactivate_workflow_option(
 
 @router.get("/work-orders", response_model=WorkOrderPage)
 async def list_work_orders(
+    mine: bool = False,
     page: int = QUERY_PAGE,
     page_size: int = QUERY_PAGE_SIZE,
     company_code: CompanyCode | None = QUERY_COMPANY_CODE,
@@ -1358,6 +1367,7 @@ async def list_work_orders(
         page=page,
         page_size=page_size,
         company_code=company_code,
+        responsible_user_id=user.id if mine else None,
         status=work_order_status,
         search=search,
         opened_from=period_start,
@@ -1558,6 +1568,18 @@ async def get_work_order(
     )
 
 
+async def _team_members(db, payload, existing_ids=()):
+    ids = set(payload.additional_technician_ids) - {payload.assigned_technician_id}
+    if not ids:
+        return []
+    rows = list((await db.scalars(select(LaboratoryTechnician).where(
+        LaboratoryTechnician.id.in_(ids),
+    ))).all())
+    if len(rows) != len(ids) or any(not row.is_active and row.id not in existing_ids for row in rows):
+        raise HTTPException(422, "Selecione técnicos ativos para a equipe.")
+    return rows
+
+
 @router.post("/work-orders", response_model=WorkOrderOutput, status_code=status.HTTP_201_CREATED)
 async def create_work_order(
     payload: WorkOrderInput,
@@ -1595,6 +1617,7 @@ async def create_work_order(
         reported_defect=payload.reported_defect,
         entry_condition=payload.entry_condition,
         accessories_received=payload.accessories_received,
+        additional_technicians=await _team_members(db, payload),
         assigned_technician_id=payload.assigned_technician_id,
         opened_at=date.today(),
         entry_invoice=payload.entry_invoice,
@@ -1702,6 +1725,8 @@ async def update_work_order(
         changed_fields=changed_fields,
     )
 
+    if changed_fields & {"additional_technician_ids", "assigned_technician_id"}:
+        work_order.additional_technicians = await _team_members(db, payload, work_order.additional_technician_ids)
     apply_work_order_update(
         work_order,
         payload,
@@ -1835,6 +1860,10 @@ async def change_status(
     # ao módulo pode mover a O.S. entre status principais ativos. A rastreabilidade
     # é preservada pelo histórico de status, sem impor uma hierarquia artificial.
     if previous != payload.status:
+        history_note = payload.note
+        if payload.status in {"in_analysis", "completed", "awaiting_pickup"} and work_order.technician:
+            attribution = f"Técnico principal nesta etapa: {work_order.technician.name}."
+            history_note = f"{attribution} {payload.note or ''}".strip()[:500]
         work_order.status = payload.status
         work_order.version += 1
         if payload.status in {"completed", "awaiting_pickup"} and work_order.completed_at is None:
@@ -1845,7 +1874,7 @@ async def change_status(
                 work_order_id=work_order.id,
                 previous_status=previous,
                 new_status=payload.status,
-                note=payload.note,
+                note=history_note,
                 user_id=user.id,
             )
         )
@@ -1876,7 +1905,7 @@ async def change_status(
             "under_analysis": "Analisado", "in_analysis": "Analisado",
             "awaiting_quote": "Aguardando orçamento", "quote_sent": "Orçamento enviado",
             "awaiting_approval": "Aguardando aprovação", "approved": "Aprovado",
-            "rejected": "Reprovado", "awaiting_parts": "Aguardando peças",
+            "rejected": "Reprovado", "awaiting_parts": "Ag. peça", "awaiting_repair": "Ag. Reparo",
             "in_repair": "Em manutenção", "in_testing": "Em testes",
             "completed": "Serviço concluído", "awaiting_pickup": "Aguardando retirada",
             "delivered": "Entregue", "warranty": "Garantia", "invoiced": "Faturado",
@@ -2877,7 +2906,7 @@ async def delete_document(
 
 from app.purchasing.material_models import MaterialRequest
 from app.purchasing.material_schemas import MaterialRequestCreate, MaterialRequestOutput
-from app.purchasing.material_service import event as material_event, next_material_request_code, output_rows
+from app.purchasing.material_service import event as material_event, next_material_request_code, output_rows, sync_parts_status
 
 
 @router.get("/work-orders/{work_order_id}/materials", response_model=list[MaterialRequestOutput])
@@ -2910,7 +2939,9 @@ async def create_material_request_for_work_order(
     user: User = CURRENT_USER_DEP,
     db: AsyncSession = DB_DEP,
 ):
-    work_order = await _work_order_or_404(db, work_order_id)
+    work_order = await _work_order_or_404(db, work_order_id, for_update=True)
+    if work_order.is_inactive or work_order.is_cancelled or work_order.status in {"completed", "awaiting_pickup", "delivered", "invoiced", "cancelled", "no_repair"}:
+        raise HTTPException(409, "Reabra a OS antes de solicitar peças.")
     request = MaterialRequest(
         code=await next_material_request_code(db),
         company_code=work_order.company_code,
@@ -2941,6 +2972,7 @@ async def create_material_request_for_work_order(
         target="awaiting_approval",
         note="Solicitação criada pelo laboratório.",
     ))
+    await sync_parts_status(db, request, user.id)
     await material_request_activity(db, actor=user, request=request, action="material_requested",
         title=f"Solicitação {request.code} criada", message=f"{user.name} solicitou {request.quantity}x {request.item_name} para esta OS.")
     await db.commit()

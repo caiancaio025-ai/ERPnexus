@@ -32,15 +32,15 @@ import type {
 import "./laboratory.css";
 
 type Props = { user: AuthUser; onLogout: () => void };
-type View = "orders" | "locations" | "technician_report" | "invoiced" | "no_repair" | "warranty" | "grouped_quotes";
+type View = "mine" | "orders" | "locations" | "technician_report" | "invoiced" | "no_repair" | "warranty" | "grouped_quotes";
 type SettingsTab = "customers" | "technicians" | "workflow" | "companies" | "locations";
-type DetailTab = "general" | "technical" | "financial" | "materials" | "status" | "documents" | "quote" | "mechanics" | "history";
+type DetailTab = "general" | "technical" | "financial" | "arrivals" | "materials" | "status" | "documents" | "quote" | "mechanics" | "history";
 
 type FormState = {
   company_code: CompanyCode; customer_id: string; customer_name: string; serial_number: string;
   manufacturer: string; model: string; equipment_type: string; power: string; voltage: string;
   entry_invoice: string; entry_invoice_2: string; entry_invoice_3: string; entry_invoice_access_key: string; exit_invoice: string; exit_invoice_2: string; exit_invoice_3: string; exit_invoice_access_key: string; warranty_invoice: string; warranty_invoice_2: string; warranty_invoice_3: string; warranty_entry_invoice_1: string; warranty_entry_invoice_2: string; warranty_entry_invoice_3: string; warranty_exit_invoice_1: string; warranty_exit_invoice_2: string; warranty_exit_invoice_3: string; warranty_entry_invoice_access_key_1: string; warranty_entry_invoice_access_key_2: string; warranty_entry_invoice_access_key_3: string; warranty_exit_invoice_access_key_1: string; warranty_exit_invoice_access_key_2: string; warranty_exit_invoice_access_key_3: string;
-  storage_location: string; assigned_technician_id: string; priority: Priority;
+  storage_location: string; assigned_technician_id: string; additional_technician_ids: number[]; priority: Priority;
   reported_defect: string; entry_condition: string; accessories_received: string; parts_cost: string;
   quoted_value: string; approved_value: string; internal_notes: string; customer_notes: string;
 };
@@ -62,7 +62,8 @@ const statusLabels: Record<string, string> = {
   awaiting_approval: "Ag. Aprovação",
   approved: "Aprovado",
   rejected: "Reprovado",
-  awaiting_parts: "Aprovado • ag. peças",
+  awaiting_parts: "Ag. peça",
+  awaiting_repair: "Ag. Reparo",
   in_repair: "Aprovado • em reparo",
   in_testing: "Aprovado • em testes",
   completed: "Concluído",
@@ -92,7 +93,8 @@ const operationalStatusOptions: Array<{ value: WorkOrderStatus; label: string }>
   { value: "awaiting_analysis", label: "Aguardando análise" },
   { value: "awaiting_quote", label: "Preparando orçamento" },
   { value: "quote_sent", label: "Orçamento enviado" },
-  { value: "awaiting_parts", label: "Aguardando peças" },
+  { value: "awaiting_parts", label: "Ag. peça" },
+  { value: "awaiting_repair", label: "Ag. Reparo" },
   { value: "in_repair", label: "Em reparo" },
   { value: "in_testing", label: "Em testes" },
   { value: "completed", label: "Concluído" },
@@ -113,7 +115,7 @@ function substatusLabel(code: string, workflowOptions: WorkflowOption[] = []) {
 }
 
 function detailTabFromQuery(value: string | null): DetailTab {
-  const allowed: DetailTab[] = ["general", "technical", "financial", "materials", "status", "documents", "quote", "mechanics", "history"];
+  const allowed: DetailTab[] = ["general", "technical", "financial", "arrivals", "materials", "status", "documents", "quote", "mechanics", "history"];
   return allowed.includes(value as DetailTab) ? value as DetailTab : "general";
 }
 
@@ -121,7 +123,7 @@ const emptyForm = (): FormState => ({
   company_code: "universo_eletronica", customer_id: "", customer_name: "", serial_number: "",
   manufacturer: "", model: "", equipment_type: "", power: "", voltage: "", entry_invoice: "", entry_invoice_2: "", entry_invoice_3: "",
   entry_invoice_access_key: "", exit_invoice: "", exit_invoice_2: "", exit_invoice_3: "", exit_invoice_access_key: "", warranty_invoice: "", warranty_invoice_2: "", warranty_invoice_3: "", warranty_entry_invoice_1: "", warranty_entry_invoice_2: "", warranty_entry_invoice_3: "", warranty_exit_invoice_1: "", warranty_exit_invoice_2: "", warranty_exit_invoice_3: "", warranty_entry_invoice_access_key_1: "", warranty_entry_invoice_access_key_2: "", warranty_entry_invoice_access_key_3: "", warranty_exit_invoice_access_key_1: "", warranty_exit_invoice_access_key_2: "", warranty_exit_invoice_access_key_3: "", storage_location: "",
-  assigned_technician_id: "", priority: "normal", reported_defect: "",
+  assigned_technician_id: "", additional_technician_ids: [] as number[], priority: "normal", reported_defect: "",
   entry_condition: "", accessories_received: "", parts_cost: "", quoted_value: "",
   approved_value: "", internal_notes: "", customer_notes: "",
 });
@@ -136,6 +138,7 @@ function toDetail(order: WorkOrder): DetailState {
     entry_invoice: order.entry_invoice ?? "", entry_invoice_2: order.entry_invoice_2 ?? "", entry_invoice_3: order.entry_invoice_3 ?? "", entry_invoice_access_key: order.entry_invoice_access_key ?? "",
     exit_invoice: order.exit_invoice ?? "", exit_invoice_2: order.exit_invoice_2 ?? "", exit_invoice_3: order.exit_invoice_3 ?? "", exit_invoice_access_key: order.exit_invoice_access_key ?? "", warranty_invoice: order.warranty_invoice ?? "", warranty_invoice_2: order.warranty_invoice_2 ?? "", warranty_invoice_3: order.warranty_invoice_3 ?? "", warranty_entry_invoice_1: order.warranty_entry_invoice_1 ?? "", warranty_entry_invoice_2: order.warranty_entry_invoice_2 ?? "", warranty_entry_invoice_3: order.warranty_entry_invoice_3 ?? "", warranty_exit_invoice_1: order.warranty_exit_invoice_1 ?? "", warranty_exit_invoice_2: order.warranty_exit_invoice_2 ?? "", warranty_exit_invoice_3: order.warranty_exit_invoice_3 ?? "", warranty_entry_invoice_access_key_1: order.warranty_entry_invoice_access_key_1 ?? "", warranty_entry_invoice_access_key_2: order.warranty_entry_invoice_access_key_2 ?? "", warranty_entry_invoice_access_key_3: order.warranty_entry_invoice_access_key_3 ?? "", warranty_exit_invoice_access_key_1: order.warranty_exit_invoice_access_key_1 ?? "", warranty_exit_invoice_access_key_2: order.warranty_exit_invoice_access_key_2 ?? "", warranty_exit_invoice_access_key_3: order.warranty_exit_invoice_access_key_3 ?? "",
     storage_location: order.storage_location ?? "",
+    additional_technician_ids: order.additional_technician_ids ?? [],
     assigned_technician_id: String(order.assigned_technician_id ?? ""), priority: order.priority,
     reported_defect: order.reported_defect, entry_condition: order.entry_condition ?? "",
     accessories_received: order.accessories_received ?? "", parts_cost: order.parts_cost ?? "",
@@ -166,7 +169,7 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
   const [page, setPage] = useState(1);
-  const [view, setView] = useState<View>("orders");
+  const [view, setView] = useState<View>(() => new URLSearchParams(window.location.search).get("minhas") === "1" ? "mine" : "orders");
   const [locationMap, setLocationMap] = useState<LaboratoryLocationMap | null>(null);
   const [locationMapUpdatedAt, setLocationMapUpdatedAt] = useState<Date | null>(null);
   const [locationFilter, setLocationFilter] = useState<"all" | "occupied" | "free" | "urgent" | "attention" | "critical">("all");
@@ -207,8 +210,11 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
     if (showInactive && canManageQuote) params.set("include_inactive", "true");
     // Pesquisa e filtros devem atuar juntos (AND); a API já aceita essa combinação.
     if (normalizedSearch) params.set("search", normalizedSearch);
-    params.set("year", String(yearFilter));
-    if (monthFilter !== "all") params.set("month", String(monthFilter));
+    if (view === "mine") params.set("mine", "true");
+    else {
+      params.set("year", String(yearFilter));
+      if (monthFilter !== "all") params.set("month", String(monthFilter));
+    }
     const effectiveStatus =
       view === "no_repair" ? "no_repair" :
       view === "invoiced" ? "invoiced" :
@@ -638,6 +644,7 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
         onLogout={onLogout}
         sectionLabel="Laboratório"
         sectionItems={[
+          { id: "mine", label: "Meus equipamentos pendentes", icon: UserRoundCog, active: view === "mine", onClick: () => { setPage(1); setView("mine"); } },
           { id: "orders", label: "Ordens de serviço", icon: Wrench, active: view === "orders", onClick: () => setView("orders") },
           ...(canManageQuote ? [{ id: "grouped_quotes", label: "Orçamentos conjuntos", icon: FileText, active: view === "grouped_quotes", onClick: () => setView("grouped_quotes") }] : []),
           { id: "locations", label: "Mapa de localizações", icon: Layers3, active: view === "locations", onClick: () => setView("locations") },
@@ -680,14 +687,14 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
 
         <section className="lab-toolbar">
           <div className="lab-search"><Search size={18} /><input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Buscar O.S., cliente, equipamento/modelo, NF, chave ou localização" /></div>
-          <select aria-label="Mês de entrada" value={monthFilter} onChange={(e) => {
+          <select hidden={view === "mine"} aria-label="Mês de entrada" value={monthFilter} onChange={(e) => {
             setMonthFilter(e.target.value === "all" ? "all" : Number(e.target.value));
             setPage(1);
           }}>
             <option value="all">Todos os meses</option>
             {monthLabels.map((label, index) => <option key={label} value={index + 1}>{label}</option>)}
           </select>
-          <select aria-label="Ano de entrada" value={yearFilter} onChange={(e) => { setYearFilter(Number(e.target.value)); setPage(1); }}>
+          <select hidden={view === "mine"} aria-label="Ano de entrada" value={yearFilter} onChange={(e) => { setYearFilter(Number(e.target.value)); setPage(1); }}>
             {availableYears.map((year) => <option key={year} value={year}>{year}</option>)}
           </select>
           <select value={company} onChange={(e) => { setCompany(e.target.value as CompanyCode | "all"); setPage(1); }}><option value="all">Todas as empresas</option>{companies.map((item) => <option key={item.id} value={item.company_code}>{item.trade_name || item.legal_name}{!item.is_active ? " (inativa)" : ""}</option>)}</select>
@@ -748,7 +755,7 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
       />}
 
       {showForm && <OrderForm form={form} setForm={setForm} companies={companies} locations={locationConfig.locations.filter((item) => item.is_active)} customers={customers} technicians={technicians} loading={loading} onSubmit={createWorkOrder} onClose={() => setShowForm(false)} />}
-      {detail && <OrderDetail detail={detail} setDetail={setDetail} tab={detailTab} onTab={(nextTab) => void switchDetailTab(nextTab)} companies={companies} locations={locationConfig.locations.filter((item) => item.is_active)} customers={customers} technicians={technicians} history={history} locationHistory={locationHistory} workflowOptions={workflowOptions} loading={detailLoading || detailSaving} saved={saved} canManageQuote={canManageQuote} canViewValues={canViewValues} onOpenReceivables={() => void openFinanceFromDetail()} onOpenReceivableEntry={(entryId) => void openFinanceFromDetail(entryId)} onLocationPreview={(location) => void openLocationPreview(location)} onSave={() => void saveDetail()} onInactivate={() => void inactivateSelected()} canInactivate={canManageQuote} onStatus={(status, note) => void changeStatus(status, false, note ?? "")} onSubstatus={(code, active) => void toggleSubstatus(code, active)} onClose={() => void closeDetail()} onInventoryChange={refreshOpenDetail} onSuggestLocation={() => void suggestDetailLocation()} suggestingLocation={suggestingLocation} error={error} onReload={() => void reloadDetail()} />}
+      {detail && <OrderDetail userId={user.id} detail={detail} setDetail={setDetail} tab={detailTab} onTab={(nextTab) => void switchDetailTab(nextTab)} companies={companies} locations={locationConfig.locations.filter((item) => item.is_active)} customers={customers} technicians={technicians} history={history} locationHistory={locationHistory} workflowOptions={workflowOptions} loading={detailLoading || detailSaving} saved={saved} canManageQuote={canManageQuote} canViewValues={canViewValues} onOpenReceivables={() => void openFinanceFromDetail()} onOpenReceivableEntry={(entryId) => void openFinanceFromDetail(entryId)} onLocationPreview={(location) => void openLocationPreview(location)} onSave={() => void saveDetail()} onInactivate={() => void inactivateSelected()} canInactivate={canManageQuote} onStatus={(status, note) => void changeStatus(status, false, note ?? "")} onSubstatus={(code, active) => void toggleSubstatus(code, active)} onClose={() => void closeDetail()} onInventoryChange={refreshOpenDetail} onSuggestLocation={() => void suggestDetailLocation()} suggestingLocation={suggestingLocation} error={error} onReload={() => void reloadDetail()} />}
       {showSettings && <SettingsModal company={company === "all" ? (companies[0]?.company_code || "universo_eletronica") : company} companies={companies} locationConfig={locationConfig} customers={customers} technicians={technicians} workflowOptions={workflowOptions} tab={settingsTab} setTab={setSettingsTab} onClose={() => setShowSettings(false)} onSaved={async () => { await Promise.all([load(), loadMasterData()]); }} canManageTechnicians={canManageTechnicians} />}
     </main>
   );
@@ -997,13 +1004,33 @@ function HistoricalInvoiceNotes({ values }: { values: FormState }) {
   </details>;
 }
 
+function TeamFields({ form, technicians, change }: {
+  form: FormState; technicians: Technician[]; change: (patch: Partial<FormState>) => void;
+}) {
+  const primary = form.assigned_technician_id;
+  const others = form.additional_technician_ids;
+  return <>
+    <label>Técnico principal<select value={primary} onChange={event => change({
+      assigned_technician_id: event.target.value,
+      additional_technician_ids: others.filter(id => id !== Number(event.target.value)),
+    })}><option value="">Não atribuído</option>{technicians.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+    <fieldset><legend>Outros técnicos responsáveis</legend>
+      {technicians.filter(t => t.id !== Number(primary)).map(t => <label key={t.id} className="lab-team-member">
+        <input type="checkbox" checked={others.includes(t.id)} onChange={event => change({
+          additional_technician_ids: event.target.checked ? [...others, t.id] : others.filter(id => id !== t.id),
+        })} />{t.name}
+      </label>)}
+    </fieldset>
+  </>;
+}
+
 function OrderForm({ form, setForm, companies, locations, customers, technicians, loading, onSubmit, onClose }: { form: FormState; setForm: (value: FormState) => void; companies: CompanyProfile[]; locations: LaboratoryLocationConfig["locations"]; customers: Customer[]; technicians: Technician[]; loading: boolean; onSubmit: (event: React.FormEvent, files: File[]) => void; onClose: () => void }) {
   const [entryFiles, setEntryFiles] = useState<File[]>([]);
   const [showCamera, setShowCamera] = useState(false);
   return <><div className="lab-modal"><form className="lab-form lab-form-wide" onSubmit={(event) => onSubmit(event, entryFiles)}>
     <header><div><p>ABERTURA CONTROLADA</p><h2><Plus size={24} /> Nova Ordem de Serviço</h2><small>O número será gerado automaticamente no formato OS-0001.</small></div><button type="button" onClick={onClose}><X /></button></header>
     <SectionTitle title="Identificação" />
-    <div className="lab-grid three"><SelectCompany companies={companies} value={form.company_code} onChange={(value) => setForm({ ...form, company_code: value, customer_id: "", customer_name: "" })} /><CustomerSearchSelect required customers={customers} companyCode={form.company_code} value={form.customer_id} customerName={form.customer_name} onChange={(customer) => setForm({ ...form, customer_id: String(customer.id), customer_name: customer.legal_name })} /><label>Técnico responsável<select value={form.assigned_technician_id} onChange={(e) => setForm({ ...form, assigned_technician_id: e.target.value })}><option value="">Não atribuído</option>{technicians.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
+    <div className="lab-grid three"><SelectCompany companies={companies} value={form.company_code} onChange={(value) => setForm({ ...form, company_code: value, customer_id: "", customer_name: "" })} /><CustomerSearchSelect required customers={customers} companyCode={form.company_code} value={form.customer_id} customerName={form.customer_name} onChange={(customer) => setForm({ ...form, customer_id: String(customer.id), customer_name: customer.legal_name })} /><TeamFields form={form} technicians={technicians} change={patch => setForm({ ...form, ...patch })} /></div>
     <SectionTitle title="Equipamento" />
     <div className="lab-grid three"><Input label="Equipamento *" value={form.equipment_type} onChange={(value) => setForm({ ...form, equipment_type: value })} required /><Input label="Fabricante" value={form.manufacturer} onChange={(value) => setForm({ ...form, manufacturer: value })} /><Input label="Modelo" value={form.model} onChange={(value) => setForm({ ...form, model: value })} /><Input label="Número de série" value={form.serial_number} onChange={(value) => setForm({ ...form, serial_number: value })} /><Input label="Potência" value={form.power} onChange={(value) => setForm({ ...form, power: value })} /><Input label="Tensão" value={form.voltage} onChange={(value) => setForm({ ...form, voltage: value })} /></div>
     <SectionTitle title="Entrada e operação" />
@@ -1065,7 +1092,8 @@ function OrderReceivablesPanel({ workOrderId, onOpenReceivables, onOpenEntry }: 
   </section>;
 }
 
-function OrderDetail({ error, onReload, onSuggestLocation, suggestingLocation, detail, setDetail, tab, onTab, companies, locations, customers, technicians, history, locationHistory, workflowOptions, loading, saved, canManageQuote, canViewValues, onLocationPreview, onSave, onInactivate, canInactivate, onStatus, onSubstatus, onClose, onInventoryChange, onOpenReceivables, onOpenReceivableEntry }: { error: string; onReload: () => void; onSuggestLocation: () => void; suggestingLocation: boolean; detail: DetailState; setDetail: (value: DetailState) => void; tab: DetailTab; onTab: (value: DetailTab) => void; companies: CompanyProfile[]; locations: LaboratoryLocationConfig["locations"]; customers: Customer[]; technicians: Technician[]; history: StatusHistory[]; locationHistory: LocationHistory[]; workflowOptions: WorkflowOption[]; loading: boolean; saved: boolean; canManageQuote: boolean; canViewValues: boolean; onLocationPreview: (location: string) => void; onSave: () => void; onInactivate: () => void; canInactivate: boolean; onStatus: (status: WorkOrderStatus, note?: string) => void; onSubstatus: (code: string, active: boolean) => void; onClose: () => void; onInventoryChange:()=>Promise<void>; onOpenReceivables: () => void; onOpenReceivableEntry: (entryId: number) => void }) {
+function OrderDetail({ userId, error, onReload, onSuggestLocation, suggestingLocation, detail, setDetail, tab, onTab, companies, locations, customers, technicians, history, locationHistory, workflowOptions, loading, saved, canManageQuote, canViewValues, onLocationPreview, onSave, onInactivate, canInactivate, onStatus, onSubstatus, onClose, onInventoryChange, onOpenReceivables, onOpenReceivableEntry }: { userId: number; error: string; onReload: () => void; onSuggestLocation: () => void; suggestingLocation: boolean; detail: DetailState; setDetail: (value: DetailState) => void; tab: DetailTab; onTab: (value: DetailTab) => void; companies: CompanyProfile[]; locations: LaboratoryLocationConfig["locations"]; customers: Customer[]; technicians: Technician[]; history: StatusHistory[]; locationHistory: LocationHistory[]; workflowOptions: WorkflowOption[]; loading: boolean; saved: boolean; canManageQuote: boolean; canViewValues: boolean; onLocationPreview: (location: string) => void; onSave: () => void; onInactivate: () => void; canInactivate: boolean; onStatus: (status: WorkOrderStatus, note?: string) => void; onSubstatus: (code: string, active: boolean) => void; onClose: () => void; onInventoryChange:()=>Promise<void>; onOpenReceivables: () => void; onOpenReceivableEntry: (entryId: number) => void }) {
+  const myTechnician = technicians.find(t => t.user_id === userId);
   const [targetStatus, setTargetStatus] = useState<WorkOrderStatus | "">("");
   const [showMobileActions, setShowMobileActions] = useState(false);
   const tabsRef = useRef<HTMLElement>(null);
@@ -1136,6 +1164,7 @@ function OrderDetail({ error, onReload, onSuggestLocation, suggestingLocation, d
       <TabButton active={tab === "technical"} disabled={loading} icon={<Wrench size={16} />} onClick={() => void leaveDetail(() => onTab("technical"))}>Dados técnicos</TabButton>
       {canViewValues && <TabButton active={tab === "financial"} disabled={loading} icon={<BadgeDollarSign size={16} />} onClick={() => void leaveDetail(() => onTab("financial"))}>Valores</TabButton>}
       <TabButton active={tab === "materials"} disabled={loading} icon={<Wrench size={16} />} onClick={() => void leaveDetail(() => onTab("materials"))}>Materiais</TabButton>
+      <TabButton active={tab === "arrivals"} disabled={loading} icon={<ClipboardList size={16} />} onClick={() => void leaveDetail(() => onTab("arrivals"))}>Chegada de peças</TabButton>
       <TabButton active={tab === "status"} disabled={loading} icon={<ClipboardList size={16} />} onClick={() => void leaveDetail(() => onTab("status"))}>Status</TabButton>
       <TabButton active={tab === "documents"} disabled={loading} icon={<Image size={16} />} onClick={() => void leaveDetail(() => onTab("documents"))}>Fotos</TabButton>
       <TabButton active={tab === "quote"} disabled={loading} icon={<FileText size={16} />} onClick={() => void leaveDetail(() => onTab("quote"))}>Orçamento</TabButton>
@@ -1147,8 +1176,13 @@ function OrderDetail({ error, onReload, onSuggestLocation, suggestingLocation, d
       {tab === "general" && <><SectionTitle title="Cliente e documentos" /><div className="lab-grid"><CustomerSearchSelect customers={customers} companyCode={detail.company_code} value={detail.customer_id} customerName={detail.customer_name} onChange={(customer) => setDetail({ ...detail, customer_id: String(customer.id), customer_name: customer.legal_name })} /><SelectCompany companies={companies} value={detail.company_code} onChange={(value) => setDetail({ ...detail, company_code: value, customer_id: "", customer_name: "" })} /></div><StandardInvoices values={detail} onChange={(field, value) => setDetail({ ...detail, [field]: value })} /><WarrantyInvoices values={detail} onChange={(field, value) => setDetail({ ...detail, [field]: value })} /><HistoricalInvoiceNotes values={detail} /><div className="lab-location-editor"><div className="lab-location-field"><SelectLocation locations={locations} value={detail.storage_location} onChange={(value) => setDetail({ ...detail, storage_location: value })} />{detail.storage_location && <button type="button" className="lab-location-current lab-location-current-button" onClick={() => onLocationPreview(detail.storage_location)} title="Mostrar esta posição no mapa"><MapPin size={15} /> Posição atual: <strong>{detail.storage_location}</strong><span>Ver no mapa</span></button>}</div><div className="lab-location-actions"><button type="button" className="lab-location-suggest" disabled={suggestingLocation} onClick={onSuggestLocation}>Sugerir melhor posição</button><button type="button" className="lab-location-release" disabled={!detail.storage_location} onClick={()=>setDetail({...detail,storage_location:""})}>Liberar posição</button></div><small className="lab-location-help">A localização é física e independente do status. Mais de uma O.S. pode compartilhar a mesma posição; a sugestão prioriza os espaços menos carregados.</small></div><label>Defeito informado<textarea rows={4} value={detail.reported_defect} onChange={(e) => setDetail({ ...detail, reported_defect: e.target.value })} /></label><div className="lab-grid"><label>Condição de entrada<textarea rows={4} value={detail.entry_condition} onChange={(e) => setDetail({ ...detail, entry_condition: e.target.value })} /></label><label>Acessórios recebidos<textarea rows={4} value={detail.accessories_received} onChange={(e) => setDetail({ ...detail, accessories_received: e.target.value })} /></label></div></>}
       {tab === "technical" && <><SectionTitle title="Informações do equipamento" /><div className="lab-grid three"><Input label="Equipamento" value={detail.equipment_type} onChange={(value) => setDetail({ ...detail, equipment_type: value })} /><Input label="Fabricante" value={detail.manufacturer} onChange={(value) => setDetail({ ...detail, manufacturer: value })} /><Input label="Modelo" value={detail.model} onChange={(value) => setDetail({ ...detail, model: value })} /><Input label="Número de série" value={detail.serial_number} onChange={(value) => setDetail({ ...detail, serial_number: value })} /><Input label="Potência" value={detail.power} onChange={(value) => setDetail({ ...detail, power: value })} /><Input label="Tensão" value={detail.voltage} onChange={(value) => setDetail({ ...detail, voltage: value })} /></div><label>Observações internas<textarea rows={6} value={detail.internal_notes} onChange={(e) => setDetail({ ...detail, internal_notes: e.target.value })} /></label></>}
       {canViewValues && tab === "financial" && <><section className="lab-exit-invoices"><SectionTitle title="Notas fiscais de saída" /><div className="lab-grid three"><Input label="NF de saída" value={detail.exit_invoice} onChange={value => setDetail({ ...detail, exit_invoice: value })} /><Input label="NF de saída 2" value={detail.exit_invoice_2} onChange={value => setDetail({ ...detail, exit_invoice_2: value })} /><Input label="NF de saída 3" value={detail.exit_invoice_3} onChange={value => setDetail({ ...detail, exit_invoice_3: value })} /></div><p>As notas vinculadas ao faturamento são registradas aqui. Alterar estes campos salva os documentos da OS; receitas e parcelas continuam no Financeiro.</p></section><SectionTitle title="Custos e valores" /><div className="lab-grid three"><Input label="Valor de peças (R$)" value={detail.parts_cost} onChange={(value) => setDetail({ ...detail, parts_cost: value })} /><Input label="Valor orçado (R$)" value={detail.quoted_value} onChange={(value) => setDetail({ ...detail, quoted_value: value })} /><Input label="Valor aprovado (R$)" value={detail.approved_value} onChange={(value) => setDetail({ ...detail, approved_value: value })} /></div><div className="lab-financial-summary"><span>Custo de peças<strong>{currency(detail.parts_cost)}</strong></span><span>Orçamento<strong>{currency(detail.quoted_value)}</strong></span><span>Valor aprovado<strong>{currency(detail.approved_value)}</strong></span></div><OrderReceivablesPanel workOrderId={detail.id} onOpenReceivables={onOpenReceivables} onOpenEntry={onOpenReceivableEntry} /></>}
+      {tab === "arrivals" && <MaterialsPanel workOrderId={detail.id} arrivalsOnly onInventoryChange={onInventoryChange} />}
       {tab === "materials" && <MaterialsPanel workOrderId={detail.id} onInventoryChange={onInventoryChange} />}
-      {tab === "status" && <><SectionTitle title="Execução e responsabilidade" /><div className="lab-grid"><label>Técnico responsável<select value={detail.assigned_technician_id} onChange={(e) => setDetail({ ...detail, assigned_technician_id: e.target.value })}><option value="">Não atribuído</option>{technicians.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Prioridade<select value={detail.priority} onChange={(e) => setDetail({ ...detail, priority: e.target.value as Priority })}>{Object.entries(priorityLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label></div><div className="lab-status-panel lab-status-workflow"><div className="lab-status-current"><span>Status atual</span><strong>{statusLabel(detail.status, workflowOptions)}</strong></div><label>Novo status<select value={targetStatus} disabled={loading} onChange={(e) => setTargetStatus(e.target.value as WorkOrderStatus | "")}><option value="">Selecione o status...</option>{visibleBusinessStatuses.length > 0 && <optgroup label="Status principais">{visibleBusinessStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}{visibleOperationalStatuses.length > 0 && <optgroup label="Etapas operacionais">{visibleOperationalStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}</select><small>Status livre para a operação: qualquer usuário do Laboratório pode alterar para qualquer status ativo. Toda mudança continua registrada no histórico.</small></label><ActionButton loading={loading} disabled={!targetStatus} icon={<RefreshCw size={17} />} onClick={() => { if (targetStatus) onStatus(targetStatus, `Status alterado manualmente de ${statusLabel(detail.status, workflowOptions)} para ${statusLabel(targetStatus, workflowOptions)}.`); }}>Aplicar status</ActionButton></div>{substatusOptions.length > 0 && <div className="lab-substatus-box"><div><strong>Sinalizadores / substatus</strong><span>Marque informações complementares sem criar novos status principais.</span></div><div className="lab-substatus-grid">{substatusOptions.map((item) => { const checked = detail.substatuses.includes(item.code); return <label key={item.id} className={checked ? "active" : ""}><input type="checkbox" checked={checked} disabled={loading} onChange={(event) => onSubstatus(item.code, event.target.checked)} /><span>{item.label}</span></label>; })}</div></div>}</>}
+      {tab === "status" && <><SectionTitle title="Execução e responsabilidade" /><div className="lab-grid">{myTechnician && Number(detail.assigned_technician_id) !== myTechnician.id && !detail.additional_technician_ids.includes(myTechnician.id) &&
+        <button type="button" onClick={() => setDetail(detail.assigned_technician_id
+          ? { ...detail, additional_technician_ids: [...detail.additional_technician_ids, myTechnician.id] }
+          : { ...detail, assigned_technician_id: String(myTechnician.id) })}>Assumir equipamento</button>}
+        <TeamFields form={detail} technicians={technicians} change={patch => setDetail({ ...detail, ...patch })} /><label>Prioridade<select value={detail.priority} onChange={(e) => setDetail({ ...detail, priority: e.target.value as Priority })}>{Object.entries(priorityLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label></div><div className="lab-status-panel lab-status-workflow"><div className="lab-status-current"><span>Status atual</span><strong>{statusLabel(detail.status, workflowOptions)}</strong></div><label>Novo status<select value={targetStatus} disabled={loading} onChange={(e) => setTargetStatus(e.target.value as WorkOrderStatus | "")}><option value="">Selecione o status...</option>{visibleBusinessStatuses.length > 0 && <optgroup label="Status principais">{visibleBusinessStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}{visibleOperationalStatuses.length > 0 && <optgroup label="Etapas operacionais">{visibleOperationalStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}</select><small>Status livre para a operação: qualquer usuário do Laboratório pode alterar para qualquer status ativo. Toda mudança continua registrada no histórico.</small></label><ActionButton loading={loading} disabled={!targetStatus} icon={<RefreshCw size={17} />} onClick={() => { if (targetStatus) onStatus(targetStatus, `Status alterado manualmente de ${statusLabel(detail.status, workflowOptions)} para ${statusLabel(targetStatus, workflowOptions)}.`); }}>Aplicar status</ActionButton></div>{substatusOptions.length > 0 && <div className="lab-substatus-box"><div><strong>Sinalizadores / substatus</strong><span>Marque informações complementares sem criar novos status principais.</span></div><div className="lab-substatus-grid">{substatusOptions.map((item) => { const checked = detail.substatuses.includes(item.code); return <label key={item.id} className={checked ? "active" : ""}><input type="checkbox" checked={checked} disabled={loading} onChange={(event) => onSubstatus(item.code, event.target.checked)} /><span>{item.label}</span></label>; })}</div></div>}</>}
       {tab === "documents" && <EquipmentDocumentsPanel workOrderId={detail.id} />}
       {tab === "quote" && <>{canManageQuote && <GroupedQuotesPanel workOrderId={detail.id} onChanged={onInventoryChange} />}<QuoteEditor
         saveRef={quoteSaveRef}
@@ -1183,6 +1217,15 @@ function SettingsModal({ company, companies, locationConfig, customers, technici
   const [customerDocument, setCustomerDocument] = useState("");
   const [technicianName, setTechnicianName] = useState("");
   const [specialty, setSpecialty] = useState("");
+  const [accountId, setAccountId] = useState("");
+  const [accounts, setAccounts] = useState<{ id: number; name: string; username: string }[]>([]);
+  const [accountsError, setAccountsError] = useState("");
+  useEffect(() => {
+    if (canManageTechnicians && tab === "technicians") {
+      void apiClient.get<typeof accounts>("/laboratory/technician-accounts").then(setAccounts)
+        .catch(() => setAccountsError("Falha ao carregar as contas de acesso."));
+    }
+  }, [tab, canManageTechnicians]);
   const [editingTechnicianId, setEditingTechnicianId] = useState<number | null>(null);
   const [workflowRows, setWorkflowRows] = useState<WorkflowOption[]>(workflowOptions);
   const [workflowKind, setWorkflowKind] = useState<"status" | "substatus">("status");
@@ -1202,12 +1245,14 @@ function SettingsModal({ company, companies, locationConfig, customers, technici
   }, [tab]);
 
   function clearTechnicianEditor() {
+    setAccountId("");
     setEditingTechnicianId(null);
     setTechnicianName("");
     setSpecialty("");
   }
 
   function editTechnician(technician: Technician) {
+    setAccountId(String(technician.user_id ?? ""));
     setEditingTechnicianId(technician.id);
     setTechnicianName(technician.name);
     setSpecialty(technician.specialty ?? "");
@@ -1264,6 +1309,7 @@ function SettingsModal({ company, companies, locationConfig, customers, technici
       } else if (editingTechnicianId) {
         const current = technicians.find((item) => item.id === editingTechnicianId);
         await apiClient.put(`/laboratory/technicians/${editingTechnicianId}`, {
+          user_id: accountId ? Number(accountId) : null,
           name: technicianName,
           specialty: specialty || null,
           phone: current?.phone ?? null,
@@ -1274,6 +1320,7 @@ function SettingsModal({ company, companies, locationConfig, customers, technici
       } else {
         await apiClient.post("/laboratory/technicians", {
           company_code: company,
+          user_id: accountId ? Number(accountId) : null,
           name: technicianName,
           specialty: specialty || null,
         });
@@ -1342,7 +1389,7 @@ function SettingsModal({ company, companies, locationConfig, customers, technici
         </div>
 
         {tab === "customers" && <div className="lab-settings-form"><Input label="Razão social / cliente" value={customerName} onChange={setCustomerName} /><Input label="CNPJ/CPF" value={customerDocument} onChange={setCustomerDocument} /></div>}
-        {tab === "technicians" && (canManageTechnicians ? <div className="lab-settings-form"><Input label="Nome do técnico" value={technicianName} onChange={setTechnicianName} /><Input label="Especialidade" value={specialty} onChange={setSpecialty} /></div> : <div className="lab-alert">Técnicos podem ser consultados aqui. Cadastro, edição e inativação são restritos a ADM/Gestão.</div>)}
+        {tab === "technicians" && (canManageTechnicians ? <div className="lab-settings-form"><label>Conta de acesso<select value={accountId} onChange={e => setAccountId(e.target.value)}><option value="">Sem vínculo</option>{accounts.map(a => <option key={a.id} value={a.id}>{a.name} ({a.username})</option>)}</select>{accountsError}</label><Input label="Nome do técnico" value={technicianName} onChange={setTechnicianName} /><Input label="Especialidade" value={specialty} onChange={setSpecialty} /></div> : <div className="lab-alert">Técnicos podem ser consultados aqui. Cadastro, edição e inativação são restritos a ADM/Gestão.</div>)}
         {(tab === "companies" || tab === "locations") && <ConfigMasterPanel
           mode={tab}
           companies={companies}

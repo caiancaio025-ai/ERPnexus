@@ -178,7 +178,7 @@ function EsperarAplicacao([string]$Url) {
         try {
             $pronto = Invoke-RestMethod -Uri "$Url/api/health/ready" -TimeoutSec 5
             $versao = Invoke-RestMethod -Uri "$Url/api/health/version" -TimeoutSec 5
-            if ($pronto.status -eq 'ok' -and $versao.version -eq '48') { return }
+            if ($pronto.status -eq 'ok' -and $versao.version -eq '49') { return }
         } catch { }
         Start-Sleep -Seconds 2
     }

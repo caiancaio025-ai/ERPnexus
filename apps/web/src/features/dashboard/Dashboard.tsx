@@ -62,6 +62,7 @@ const alertIcons = {
   quotes_pending: ReceiptText,
   lab_entries: FlaskConical,
   lab_approved: Wrench,
+  my_equipment: Wrench,
   requests_buy: ShoppingCart,
   finance_overdue: WalletCards,
   purchases_due_soon: CalendarClock,

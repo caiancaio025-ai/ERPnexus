@@ -1,7 +1,7 @@
 WORK_ORDER_STATUSES = (
     "received", "awaiting_analysis", "in_analysis", "awaiting_quote",
     "quote_sent", "awaiting_approval", "approved", "rejected",
-    "awaiting_parts", "in_repair", "in_testing", "completed",
+    "awaiting_parts", "awaiting_repair", "in_repair", "in_testing", "completed",
     "awaiting_pickup", "delivered", "warranty", "invoiced",
     "cancelled", "no_repair",
 )
