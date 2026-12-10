@@ -17,7 +17,7 @@ API = f"{PROJECT}-api-1"
 WEB = f"{PROJECT}-web-1"
 DB = f"{PROJECT}-db-1"
 GATEWAY = f"{PROJECT}-gateway-1"
-TARGET_REVISION = "20261209_03"
+TARGET_REVISION = "20261210_01"
 tool = Path(sys.argv[0]).name
 args = sys.argv[1:]
 state_path = Path(os.environ["SENTICO_FAKE_STATE"])
@@ -391,7 +391,7 @@ def curl():
             fail_if("released-gateway")
         original = state["images"][f"sentico-green-api:{state['old_tag']}"]
         version = "47" if state["containers"][API]["Image"] == original else "49"
-        revision = "v49-20261209-smtp" if version == "49" else "legacy"
+        revision = "v49-20261210-emissores" if version == "49" else "legacy"
         if state["failure"] == "gateway-stale-release" and bypass:
             revision = "v49-previous"
             state.setdefault("injected_failures", []).append("gateway-stale-release")

@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 import { apiClient } from "./api/apiClient";
 
+import { Mail, RefreshCw, Send } from "lucide-react";
+import { ActionButton } from "../features/laboratory/components/ActionButton";
+import "./quoteMail.css";
+
 type Delivery = {
-  email: string; status: "accepted" | "refused" | "pending" | "unknown"; time: string; sender: string;
+  email: string; status: "accepted" | "refused" | "pending" | "unknown"; time: string; sender: string; notice?: string;
 };
-type MailPanel = { contacts: {name: string; email: string}[]; history: Delivery[] };
+type MailPanel = { sender?: string; subject?: string; body?: string; contacts: {name: string; email: string}[]; history: Delivery[] };
 const labels = { accepted: "Enviado", refused: "Falha no envio", pending: "Envio em andamento", unknown: "Sem confirmação do SMTP" };
 
 export function QuoteEmailPanel({ endpoint, onSent }: {endpoint: string; onSent: () => void}) {
@@ -30,34 +34,39 @@ export function QuoteEmailPanel({ endpoint, onSent }: {endpoint: string; onSent:
     setBusy(true); setError("");
     try {
       const result = await apiClient.post<MailPanel>(endpoint, {recipients: selected, retry_unknown: retry}, {timeoutMs: 120000});
-      setPanel(result); setSelected([]); setRetry(false);
-      if (result.history.some(row => row.status === "accepted")) onSent();
+      setPanel(current => ({...current, ...result})); setSelected([]); setRetry(false);
+      const addresses = new Set(selected.map(address => address.toLowerCase()));
+      const latest = result.history.filter(row => addresses.has(row.email.toLowerCase()));
+      const failed = latest.find(row => row.status !== "accepted");
+      if (failed) setError(failed.notice || "Um ou mais destinatários não tiveram o envio confirmado. Confira o resultado abaixo.");
+      if (latest.some(row => row.status === "accepted")) onSent();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível confirmar o envio. Atualize os destinatários.");
     } finally { setBusy(false); }
   }
 
-  return <section aria-label="Envio do orçamento por e-mail" className="quote-email-panel">
-    <h3>Enviar orçamento por e-mail</h3>
-    {panel && (panel.contacts.length ? <fieldset disabled={busy}><legend>Selecione os destinatários</legend>
+  return <section aria-label="Envio do orçamento por e-mail" className="quote-mail-card">
+    <header className="quote-mail-heading"><Mail size={20}/><div><small>{panel?.sender || "Envio de orçamento"}</small><h3>{panel?.subject || "Enviar por e-mail"}</h3></div></header>
+    {panel?.body && <details className="quote-mail-preview"><summary>Conferir mensagem e assinatura</summary><p>{panel.body}</p><small>Anexo: PDF da revisão emitida</small></details>}
+    {panel && (panel.contacts.length ? <fieldset disabled={busy} className="quote-mail-recipients"><legend>Selecione os destinatários</legend>
       {panel.contacts.map(contact => {
         const state = history.get(contact.email.toLowerCase())?.status;
-        return <label key={contact.email} style={{display:"flex",alignItems:"center",gap:8}}>
+        return <label key={contact.email} className="quote-mail-contact">
           <input type="checkbox" style={{width:"auto"}} disabled={state === "accepted" || state === "pending"}
             checked={selected.includes(contact.email)} onChange={event => setSelected(event.target.checked
               ? [...selected, contact.email] : selected.filter(value => value !== contact.email))} />
-          <span>{contact.name} · {contact.email}</span>
+          <span><strong>{contact.name}</strong><small>{contact.email}</small></span>
         </label>;
       })}
     </fieldset> : <p>Cadastre um e-mail em Clientes → Contatos e atualize os destinatários.</p>)}
     {uncertain && <label><input type="checkbox" checked={retry} onChange={event => setRetry(event.target.checked)} /> Conferi o envio anterior e desejo tentar novamente.</label>}
     {!!panel?.history.length && <ul aria-label="Resultado por endereço" aria-live="polite">{panel.history.map(row =>
-      <li key={row.email}>{row.email} · {labels[row.status]} · {row.sender} · {new Date(row.time).toLocaleString("pt-BR")}</li>
+      <li key={row.email}>{row.email} · {labels[row.status]}{row.notice ? " · " + row.notice : ""} · {row.sender} · {new Date(row.time).toLocaleString("pt-BR")}</li>
     )}</ul>}
-    {error && <p role="alert">{error}</p>}
-    <button type="button" disabled={busy} onClick={() => setRefresh(value => value + 1)}>Atualizar destinatários</button>
-    <button type="button" disabled={busy || !selected.length || (uncertain && !retry)} onClick={() => void send()}>
-      {busy ? "Enviando…" : "Enviar PDF por e-mail"}
-    </button>
+    {error && <p role="alert" className="quote-mail-error">{error}</p>}
+    <div className="quote-mail-actions">
+      <ActionButton type="button" variant="secondary" icon={<RefreshCw size={15}/>} disabled={busy} onClick={() => setRefresh(value => value + 1)}>Atualizar contatos</ActionButton>
+      <ActionButton type="button" loading={busy} icon={<Send size={16}/>} disabled={!selected.length || (uncertain && !retry)} onClick={() => void send()}>Enviar orçamento</ActionButton>
+    </div>
   </section>;
 }

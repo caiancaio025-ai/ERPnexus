@@ -10,7 +10,7 @@ router = APIRouter()
 def version(response: Response) -> dict[str, str]:
     response.headers["Cache-Control"] = "no-store"
     return {"version": "49", "release_date": "2026-12-09", "name": "SENTICO",
-            "revision": "v49-20261209-smtp", "schema_revision": "20261209_03"}
+            "revision": "v49-20261210-emissores", "schema_revision": "20261210_01"}
 
 
 class Health(BaseModel):

@@ -1,5 +1,6 @@
 from html import escape
 from io import BytesIO
+from pathlib import Path
 
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
@@ -39,42 +40,54 @@ def delivery_invoices(order):
 
 
 def delivery_label_pdf(legal_name, trade_name, number, entry, outgoing, requester):
-    width, height = 100 * mm, 70 * mm
-    margin = 4 * mm
-    available = width - 2 * margin
-    name = legal_name
-    if trade_name and stringWidth(name, "Helvetica-Bold", 14) > available:
+    size = 40 * mm
+    edge = 1.5 * mm
+    width = size - 2 * edge
+    logo_width, logo_height = 6 * mm, 8 * mm
+    customer_width = width - logo_width - 2 * mm
+    name = legal_name or trade_name or ""
+    if trade_name and stringWidth(name, "Helvetica-Bold", 9) > customer_width:
         name = trade_name
-    order_label = number if number.upper().startswith("OS") else f"OS {number}"
-    rows = [(name, 14, True), (order_label, 12, True),
-            (f"NF de entrada: {entry}", 11, False)]
-    if outgoing:
-        rows.extend([("NF DE SAÍDA", 10, True), (outgoing, 24, True)])
-    elif entry:
-        rows.append(("Saída sem NF", 14, True))
-    if requester:
-        rows.append((f"Solicitante: {requester}", 11, False))
+    buf = BytesIO()
+    canvas = Canvas(buf, pagesize=(size, size))
+    canvas.setTitle(f"Entrega - {number}")
+    canvas.drawImage(str(Path(__file__).with_name("assets") / "universo_entrega.png"),
+                     edge, size - edge - logo_height, logo_width, logo_height,
+                     preserveAspectRatio=True, mask="auto")
 
-    buffer = BytesIO()
-    canvas = Canvas(buffer, pagesize=(width, height))
-    canvas.setTitle(f"Etiqueta de entrega - {number}")
-    scale = 1.0
+    def paragraph(value, font_size, bold, space):
+        style = ParagraphStyle("label", fontName="Helvetica-Bold" if bold else "Helvetica",
+                               fontSize=font_size, leading=font_size * 1.02)
+        block = Paragraph(escape(value), style)
+        return block, block.wrap(space, size)[1]
+
+    font_size = 9
     while True:
-        blocks = []
-        for value, size, bold in rows:
-            style = ParagraphStyle("label", fontName="Helvetica-Bold" if bold else "Helvetica",
-                                   fontSize=size * scale, leading=size * scale * 1.1)
-            block = Paragraph(escape(value), style)
-            blocks.append((block, block.wrap(available, height)[1]))
-        gap = 3 * scale
-        if sum(h + gap for _, h in blocks) <= height - 2 * margin:
+        header, h = paragraph(name, font_size, True, customer_width)
+        if h <= logo_height:
             break
-        scale *= 0.95
-    y = height - margin
-    for block, block_height in blocks:
-        y -= block_height
-        block.drawOn(canvas, margin, y)
+        font_size *= .94
+    header.drawOn(canvas, size-edge-customer_width, size-edge-(logo_height+h)/2)
+    top = size-edge-logo_height-2
+    canvas.setLineWidth(.6)
+    canvas.line(edge, top, size-edge, top)
+    order = number if number.upper().startswith("OS") else f"OS {number}"
+    rows = [(order, 17, True), ("NF DE ENTRADA", 6.5, False), (entry, 15, True),
+            ("NF DE SAÍDA", 6.5, False), (outgoing or "SNF", 20, True)]
+    if requester:
+        rows.append((f"Solicitante: {requester}", 8, False))
+    scale = 1
+    while True:
+        blocks = [paragraph(v, pts * scale, bold, width) for v, pts, bold in rows]
+        gap = 1.5 * scale
+        if sum(h + gap for _, h in blocks) <= top-edge-2:
+            break
+        scale *= .96
+    y = top-2
+    for block, h in blocks:
+        y -= h
+        block.drawOn(canvas, edge, y)
         y -= gap
     canvas.showPage()
     canvas.save()
-    return buffer.getvalue()
+    return buf.getvalue()

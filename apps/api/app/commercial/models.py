@@ -28,6 +28,15 @@ class CommercialCompanyProfile(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
+class IssuerMailProfile(Base):
+    __tablename__ = "issuer_mail_profiles"
+
+    company_code: Mapped[str] = mapped_column(ForeignKey("commercial_company_profiles.company_code"), primary_key=True)
+    sender: Mapped[str | None] = mapped_column(String(254))
+    encrypted_password: Mapped[str | None] = mapped_column(Text)
+    body_template: Mapped[str] = mapped_column(Text)
+
+
 class CommercialEquipment(Base):
     __tablename__ = "commercial_equipment"
     __table_args__ = (

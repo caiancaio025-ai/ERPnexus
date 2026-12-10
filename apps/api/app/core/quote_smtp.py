@@ -24,26 +24,39 @@ def mailbox(value):
         return None
 
 
-def message_body(number, signature, hour):
+DEFAULT_BODY = """Prezado, {saudacao}.
+
+Espero que esteja bem.
+
+Segue em anexo o orçamento nº {orcamento}.
+
+O documento segue para sua análise e conferência.
+
+Caso haja alguma necessidade adicional, ajuste ou esclarecimento, fico à disposição para auxiliá-lo.
+
+Atenciosamente.
+
+{assinatura}"""
+
+
+def message_body(number, signature, hour, template=DEFAULT_BODY):
     greeting = "bom dia" if 5 <= hour < 12 else "boa tarde" if 12 <= hour < 18 else "boa noite"
-    return "\n\n".join([
-        f"Prezado, {greeting}.", "Espero que esteja bem.",
-        f"Segue em anexo o orçamento nº {number}.",
-        "O documento segue para sua análise e conferência.",
-        "Caso haja alguma necessidade adicional, ajuste ou esclarecimento, fico à disposição para auxiliá-lo.",
-        "Atenciosamente.", signature,
-    ])
+    body = template.replace("{saudacao}", greeting).replace("{orcamento}", number)
+    if "{assinatura}" not in body:
+        body += "\n\n{assinatura}"
+    return body.replace("{assinatura}", signature)
 
 
-def compose(settings, user, number, company_code, recipients, attachment):
+def compose(settings, user, number, company_code, recipients, attachment, template=DEFAULT_BODY):
     sender = mailbox(settings.smtp_from)
     if not settings.smtp_host or not sender or settings.smtp_security not in {"starttls", "ssl"}:
         raise ValueError("Configure o servidor SMTP, o remetente e a segurança TLS na API.")
     if not 1 <= settings.smtp_port <= 65535 or bool(settings.smtp_username) != bool(settings.smtp_password):
         raise ValueError("Confira a porta e as credenciais SMTP da API.")
     now = datetime.now(ZoneInfo(settings.smtp_timezone))
-    body = message_body(number, user.name, now.hour)
-    logo = Path(__file__).resolve().parents[1] / "laboratory/assets/gear_logo.png"
+    body = message_body(number, user.name, now.hour, template)
+    assets = Path(__file__).resolve().parents[1] / "laboratory/assets"
+    logo = assets / ("universo_entrega.png" if company_code == "universo_eletronica" else "gear_logo.png")
     if settings.smtp_logo_directory and Path(company_code).name == company_code:
         custom = Path(settings.smtp_logo_directory) / f"{company_code}.png"
         if custom.is_file():
@@ -58,11 +71,17 @@ def compose(settings, user, number, company_code, recipients, attachment):
     msg["Date"] = format_datetime(now)
     msg["Message-ID"] = make_msgid()
     msg.set_content(body)
-    html = "".join(f"<p>{escape(p)}</p>" for p in body.split("\n\n"))
+    html = '<div style="white-space:normal">' + "<br>".join(escape(line) for line in body.splitlines()) + "</div>"
     msg.add_alternative(html + f'<img src="cid:{cid[1:-1]}" width="92" alt="Logo da empresa">', subtype="html")
     msg.get_payload()[1].add_related(logo.read_bytes(), maintype="image", subtype="png", cid=cid, disposition="inline")
     msg.add_attachment(attachment, maintype="application", subtype="pdf", filename=f"Orçamento {number}.pdf")
     return msg
+
+
+class DeliveryResults(dict):
+    def __init__(self, recipients, status, notice):
+        super().__init__(dict.fromkeys(recipients, status))
+        self.notice = notice
 
 
 def transmit(settings, msg, recipients):
@@ -80,11 +99,19 @@ def transmit(settings, msg, recipients):
             client.login(settings.smtp_username, settings.smtp_password)
         submitting = True
         refused = client.send_message(msg, from_addr=settings.smtp_from, to_addrs=recipients)
-        return {addr: "refused" if addr in refused else "accepted" for addr in recipients}
+        results = DeliveryResults(recipients, "accepted", "")
+        if refused:
+            results.update(dict.fromkeys(refused, "refused"))
+            results.notice = "O servidor SMTP recusou este destinatário. Confira o endereço no cadastro do cliente."
+        return results
+    except smtplib.SMTPAuthenticationError:
+        return DeliveryResults(recipients, "refused", "Autenticação recusada. Confira o remetente e a senha de app da empresa.")
     except (smtplib.SMTPRecipientsRefused, smtplib.SMTPResponseException):
-        return dict.fromkeys(recipients, "refused")
+        return DeliveryResults(recipients, "refused", "O servidor SMTP recusou o envio. Confira o remetente e os destinatários.")
     except (OSError, smtplib.SMTPException):
-        return dict.fromkeys(recipients, "unknown" if submitting else "refused")
+        if submitting:
+            return DeliveryResults(recipients, "unknown", "A conexão caiu durante o envio. Confira o provedor antes de repetir.")
+        return DeliveryResults(recipients, "refused", "Falha na conexão SMTP. Confira a rede e a configuração do servidor.")
     finally:
         if client is not None:
             try:

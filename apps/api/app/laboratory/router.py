@@ -2107,7 +2107,9 @@ async def work_order_delivery_label(
         delivery_label_pdf, customer.legal_name if customer else order.customer_name,
         customer.trade_name if customer else None, order.number, entry, outgoing, requester.strip(),
     )
-    return Response(content, media_type="application/pdf", headers={"Cache-Control": "no-store"})
+    return Response(content, media_type="application/pdf", headers={
+        "Cache-Control": "no-store", "Content-Disposition": f'inline; filename="entrega-{order.id}.pdf"',
+    })
 
 
 @router.get("/work-orders/{work_order_id}/label.pdf")

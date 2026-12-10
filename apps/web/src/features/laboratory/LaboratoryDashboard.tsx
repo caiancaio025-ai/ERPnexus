@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 
 import { apiClient } from "../../shared/api/apiClient";
+import { buildApiUrl } from "../../shared/api/requestPolicy";
 import { changedFields, conflictingFields, ConcurrentEditError, saveVersionedChanges } from "../../shared/api/editChanges";
 import { optionalMoneyInput } from "../../shared/forms/moneyInput";
 import type { WorkOrderReceivables } from "../finance/types";
@@ -1122,25 +1123,37 @@ function OrderDetail({ beforeDeliveryLabel, userId, error, onReload, onSuggestLo
   const [deliveryError, setDeliveryError] = useState("");
   const [printing, setPrinting] = useState(false);
 
+  const deliveryCycle = [...warrantyCycles].reverse().find(({entry, exit}) => detail[entry] || detail[exit]);
+  const deliveryEntry = deliveryCycle?.entry ?? "entry_invoice";
+  const deliveryExit = deliveryCycle?.exit ?? "exit_invoice";
   async function generateDeliveryLabel() {
+    const tab = window.open("", "_blank");
+    if (!tab) { setDeliveryError("Permita abrir uma nova aba para imprimir a etiqueta."); return; }
+    tab.opener = null;
+    tab.document.title = "Etiqueta de entrega";
+    tab.document.body.textContent = "Preparando a etiqueta…";
     setPrinting(true);
     setDeliveryError("");
     try {
       const order = await beforeDeliveryLabel();
-      if (!order) return;
+      if (!order) { tab.close(); return; }
       const params = new URLSearchParams({ requester: requester.trim() });
-      const response = await fetch(`/api/laboratory/work-orders/${order.id}/delivery-label.pdf?${params}`);
+      const path = `/laboratory/work-orders/${order.id}/delivery-label.pdf?${params}`;
+      const response = await fetch(buildApiUrl(path, import.meta.env.VITE_API_BASE_URL || "/api"), {
+        credentials: "include", cache: "no-store", headers: { Accept: "application/pdf" },
+      });
       if (!response.ok) {
         const body = await response.json().catch(() => null);
         throw new Error(typeof body?.detail === "string" ? body.detail : "Falha ao gerar a etiqueta.");
       }
+      if (response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/pdf") {
+        throw new Error("A API não retornou o PDF da etiqueta. Confira a sessão e o endereço da API.");
+      }
       const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `entrega-${order.number}.pdf`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      tab.location.replace(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 300000);
     } catch (cause) {
+      tab.close();
       setDeliveryError(cause instanceof Error ? cause.message : "Falha ao gerar a etiqueta.");
     } finally {
       setPrinting(false);
@@ -1210,16 +1223,16 @@ function OrderDetail({ beforeDeliveryLabel, userId, error, onReload, onSuggestLo
         <button type="button" className="lab-close-button lab-detail-close-desktop" aria-label="Fechar detalhe da OS" disabled={loading} onClick={() => void leaveDetail(onClose)}><X /></button>
       </div>
     </header>
-    {deliveryOpen && detail.status === "awaiting_pickup" && !detail.is_inactive && <section className="lab-exit-invoices">
-      <SectionTitle title="Etiqueta de entrega" />
+    {deliveryOpen && detail.status === "awaiting_pickup" && !detail.is_inactive && <section className="lab-exit-invoices quote-mail-card">
+      <header className="quote-mail-heading"><Printer size={20}/><div><h3>Etiqueta de entrega</h3><small>Impressão em 40 × 40 mm</small></div></header>
       <div className="lab-grid three">
-        <Input label="NF de entrada ou SNF" value={detail.entry_invoice} onChange={value => setDetail({...detail, entry_invoice: value})} />
-        <Input label="NF de saída" value={detail.exit_invoice} onChange={value => setDetail({...detail, exit_invoice: value})} />
+        <Input label="NF de entrada ou SNF" value={detail[deliveryEntry]} onChange={value => setDetail({...detail, [deliveryEntry]: value})} />
+        <Input label="NF de saída" value={detail[deliveryExit]} onChange={value => setDetail({...detail, [deliveryExit]: value})} />
         <label>Solicitante (opcional)<input maxLength={120} value={requester} onChange={event => setRequester(event.target.value)} /></label>
       </div>
-      <small>Em garantia, a etiqueta usa as notas do último ciclo preenchido na aba Geral.</small>
+      {deliveryCycle && <small>Notas do ciclo de garantia {deliveryCycle.round}.</small>}
       {deliveryError && <p role="alert">{deliveryError}</p>}
-      <ActionButton loading={printing} disabled={loading} onClick={() => void generateDeliveryLabel()}>Salvar OS e baixar etiqueta</ActionButton>
+      <ActionButton loading={printing} disabled={loading} onClick={() => void generateDeliveryLabel()} icon={<Printer size={16}/>}>Salvar OS e abrir para impressão</ActionButton>
     </section>}
     {error && <div className="lab-alert error" role="alert">{error} <button type="button" className="lab-reload-detail" disabled={loading} onClick={onReload}>Recarregar O.S.</button></div>}
     <nav ref={tabsRef} className="lab-detail-tabs" aria-label="Seções da ordem de serviço">

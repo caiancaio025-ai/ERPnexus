@@ -65,6 +65,14 @@ class TestQuoteSMTP(unittest.TestCase):
         for invalid in ["a@example.test\r\nBcc: b@example.test", "x", "a@b.test,b@c.test", ""]:
             self.assertIsNone(mailbox(invalid))
 
+    def test_company_template_and_signature(self):
+        template = "{saudacao}, compras & serviços!\nProposta {orcamento}."
+        self.assertIn("boa tarde, compras & serviços!", message_body("A12", "Ana", 15, template))
+        msg = compose(self.settings, self.user, "A12", "empresa", self.to, self.pdf, template)
+        self.assertIn("Proposta A12.", msg.get_body(preferencelist=("plain",)).get_content())
+        self.assertIn("Ana Silva", msg.get_body(preferencelist=("plain",)).get_content())
+        self.assertIn("compras &amp; serviços", msg.get_body(preferencelist=("html",)).get_content())
+
     def test_local_tls_delivery(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
@@ -95,6 +103,7 @@ class TestQuoteSMTP(unittest.TestCase):
                     result = transmit(self.settings, self.message, self.to)
                 thread.join(3)
             self.assertEqual(result, {self.to[0]: "accepted", self.to[1]: "refused"})
+            self.assertIn("recusou este destinatário", result.notice)
             msg = BytesParser(policy=policy.default).parsebytes(server.received[0])
             self.assertEqual(msg["Subject"], "Orçamento nº OS-135 R01")
             self.assertEqual(str(msg["Reply-To"]), self.user.email)
