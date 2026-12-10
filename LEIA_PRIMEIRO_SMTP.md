@@ -2,16 +2,16 @@
 
 ## Contas de e-mail das empresas
 
-1. Entre com acesso de administração ou gestão. No Laboratório, abra as configurações de empresas e clique em **E-mail de orçamento** na linha da empresa desejada.
+1. Entre com acesso de administração ou gestão. Abra **Comercial → E-mails** e selecione a empresa emissora.
 2. Em **Conta de envio**, escolha **Gmail / Google Workspace desta empresa**. Informe o endereço remetente e a senha de app dessa conta. Ao editar o texto depois, deixe a senha em branco para manter a credencial da mesma conta.
-3. Em **Texto base**, escreva a mensagem. Use `{saudacao}` para a saudação pelo horário, `{orcamento}` para o número com a revisão e `{assinatura}` para o nome de quem envia. A opção **Restaurar texto padrão** recupera o modelo inicial. Clique em **Salvar configuração**.
+3. Edite os textos em **Envio do orçamento** e **Cobrança de retorno**. Use `{saudacao}` para a saudação pelo horário, `{orcamento}` para o número com a revisão e `{assinatura}` para o nome de quem envia. A opção **Restaurar modelo** recupera o modelo inicial. Clique em **Salvar configuração**.
 4. Repita o cadastro para Eletrônica, Automação e Soluções. A empresa emissora do orçamento determina o remetente e o modelo usados no envio.
 
 As senhas de app ficam criptografadas no banco. Inclua a chave `.issuer-mail/credentials.key` do volume de armazenamento da API no backup protegido da instalação. Para restaurar as credenciais, recupere a chave junto com o banco.
 
 ## Configuração da instalação
 
-Atualize a API e a interface web e aplique a migração Alembic `20261210_01`. Os atualizadores incluídos já têm essa revisão como alvo.
+Atualize a API e a interface web e aplique a migração Alembic `20261210_02`. Os atualizadores incluídos já têm essa revisão como alvo.
 
 Para usar a opção **SMTP padrão da instalação**, configure no Compose de produção o arquivo `.env.production` da instalação. Nos ambientes locais, use o arquivo de ambiente passado ao Docker Compose. Preencha com os dados da conta que enviará os orçamentos.
 

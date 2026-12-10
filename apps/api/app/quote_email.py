@@ -18,7 +18,7 @@ from app.core.config import settings
 from app.core.quote_delivery_history import delivery_record, follow_up_due, mail_panel, save_record, status_at
 from app.core.db import get_db
 from app.core.issuer_mail_key import issuer_cipher
-from app.core.quote_smtp import DEFAULT_BODY, FOLLOW_UP_BODY, compose, mailbox, message_body, transmit
+from app.core.quote_smtp import DEFAULT_BODY, FOLLOW_UP_BODY, compose, email_template, mailbox, message_body, transmit
 from app.customers.models import CustomerContact
 from app.laboratory import grouped_quote_router as grouped
 from app.laboratory import router as lab
@@ -37,6 +37,7 @@ class IssuerMailInput(BaseModel):
     sender: str = Field(default="", max_length=254)
     password: SecretStr | None = None
     body_template: str = Field(min_length=1, max_length=6000)
+    follow_up_template: str | None = Field(default=None, min_length=1, max_length=6000)
 
 
 def profile_output(profile):
@@ -44,18 +45,22 @@ def profile_output(profile):
             "has_password": bool(profile and profile.encrypted_password),
             "use_google": bool(profile and profile.sender),
             "body_template": profile.body_template if profile else DEFAULT_BODY,
-            "default_template": DEFAULT_BODY}
+            "default_template": DEFAULT_BODY,
+            "follow_up_template": email_template(profile, True),
+            "default_follow_up_template": FOLLOW_UP_BODY}
 
 
 CONFIG_ACCESS = [Depends(require_module("laboratorio"))]
 
 
+@router.get("/commercial/settings/companies/{code}/quote-email", dependencies=[Depends(require_module("comercial"))])
 @router.get("/laboratory/settings/companies/{code}/quote-email", dependencies=CONFIG_ACCESS)
 async def read_profile(code: str, db=Depends(get_db), user=Depends(current_user)):
     lab._require_master_management(user)
     return profile_output(await db.get(IssuerMailProfile, code))
 
 
+@router.put("/commercial/settings/companies/{code}/quote-email", dependencies=[Depends(require_module("comercial"))])
 @router.put("/laboratory/settings/companies/{code}/quote-email", dependencies=CONFIG_ACCESS)
 async def save_profile(code: str, payload: IssuerMailInput, db=Depends(get_db), user=Depends(current_user)):
     lab._require_master_management(user)
@@ -70,6 +75,11 @@ async def save_profile(code: str, payload: IssuerMailInput, db=Depends(get_db), 
     template = payload.body_template.strip()
     if not template:
         raise HTTPException(422, "Preencha o texto do e-mail.")
+    if payload.follow_up_template is not None:
+        follow_up = payload.follow_up_template.strip()
+        if not follow_up:
+            raise HTTPException(422, "Preencha a mensagem de cobrança.")
+        profile.follow_up_template = follow_up
     if payload.use_google:
         sender = mailbox(payload.sender)
         if not sender:
@@ -190,7 +200,7 @@ def register(prefix, module, model):
         result["sender"] = profile.sender if profile and profile.sender else settings.smtp_from
         result["subject"] = f"Retorno sobre o orçamento nº {number}" if follow_up else f"Orçamento nº {number}"
         result["body"] = message_body(number, user.name, datetime.now(ZoneInfo(settings.smtp_timezone)).hour,
-                                      FOLLOW_UP_BODY if follow_up else profile.body_template if profile else DEFAULT_BODY)
+                                      email_template(profile, follow_up))
         return result
 
     @router.post(prefix + "/{quote_id}/email", dependencies=[access], name="send_email_" + module + model.__name__)
@@ -232,7 +242,7 @@ def register(prefix, module, model):
             profile = await db.get(IssuerMailProfile, company)
             transport = mail_settings(profile)
             msg = compose(transport, user, number, company, recipients, pdf,
-                          FOLLOW_UP_BODY if follow_up else profile.body_template if profile else DEFAULT_BODY)
+                          email_template(profile, follow_up))
             if follow_up:
                 msg.replace_header("Subject", f"Retorno sobre o orçamento nº {number}")
         except (ValueError, KeyError, OSError) as exc:

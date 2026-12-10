@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 from reportlab.pdfgen.canvas import Canvas
 
-from app.core.quote_smtp import FOLLOW_UP_BODY, compose, mailbox, message_body, transmit
+from app.core.quote_smtp import DEFAULT_BODY, FOLLOW_UP_BODY, compose, email_template, mailbox, message_body, transmit
 from app.core.quote_delivery_history import delivery_record, follow_up_due, mail_panel, save_record
 
 
@@ -98,6 +98,19 @@ class TestQuoteSMTP(unittest.TestCase):
         self.assertIn("OS-135 R01", plain)
         self.assertIn(self.user.name, plain)
         self.assertEqual(next(msg.iter_attachments()).get_payload(decode=True), self.pdf)
+
+    def test_issuer_templates_are_independent(self):
+        legacy = SimpleNamespace(body_template="Texto existente", follow_up_template=None)
+        self.assertEqual(email_template(None, False), DEFAULT_BODY)
+        self.assertEqual(email_template(legacy, False), "Texto existente")
+        self.assertEqual(email_template(legacy, True), FOLLOW_UP_BODY)
+        for issuer in ("Eletrônica", "Automação", "Soluções"):
+            profile = SimpleNamespace(body_template=f"Orçamento {issuer}", follow_up_template=f"Retorno {issuer}")
+            for follow_up, expected in [(False, profile.body_template), (True, profile.follow_up_template)]:
+                template = email_template(profile, follow_up)
+                msg = compose(self.settings, self.user, "123", "empresa", self.to, self.pdf, template)
+                self.assertIn(expected, msg.get_body(preferencelist=("plain",)).get_content())
+        self.assertEqual(email_template(legacy, True), FOLLOW_UP_BODY)
 
     def test_local_tls_delivery(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Building2, FilePlus2, FileText, LogOut, MapPinned, PackagePlus, Pencil, Plus, Printer, Search, ShoppingBag, Trash2, Wrench } from "lucide-react";
+import { ArrowLeft, Building2, FilePlus2, FileText, LogOut, Mail, MapPinned, PackagePlus, Pencil, Plus, Printer, Search, ShoppingBag, Trash2, Wrench } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
 import { apiClient } from "../../shared/api/apiClient";
@@ -8,12 +8,13 @@ import { SenticoHeaderActions } from "../../shared/ui/SenticoHeaderActions";
 import type { AuthUser } from "../auth/AuthCard";
 import { CommercialQuoteEditor } from "./CommercialQuoteEditor";
 import type { CommercialAssetLocationConfig, CommercialAssetMap, CommercialCompany, CommercialEquipment, CommercialPurpose, CommercialQuote, CompanyCode, CustomerLite, PreventiveOrder, QuoteType } from "./types";
+import { CommercialMailSettings } from "./CommercialMailSettings";
 import "./commercial.css";
 
 type Props = { user: AuthUser; onLogout: () => void };
-type Tab = "cadastros" | "ativos" | "mapa" | "orcamento" | "preventiva" | "relatorios";
+type Tab = "cadastros" | "ativos" | "mapa" | "orcamento" | "preventiva" | "relatorios" | "emails";
 
-const tabLabels: Array<[Tab,string]> = [["cadastros","Cadastros"],["ativos","Patrimônio"],["mapa","Mapa Patrimonial"],["orcamento","Orçamento Aluguel/Venda"],["preventiva","Orçamento Preventiva"],["relatorios","Relatórios e O.S."]];
+const tabLabels: Array<[Tab,string]> = [["cadastros","Cadastros"],["ativos","Patrimônio"],["mapa","Mapa Patrimonial"],["orcamento","Orçamento Aluguel/Venda"],["preventiva","Orçamento Preventiva"],["relatorios","Relatórios e O.S."],["emails","E-mails"]];
 const canSeeMoney = (role:string) => ["gestao","super_admin"].includes(role);
 const statusLabels: Record<string,string> = {
   draft:"Rascunho", issued:"Orçamento feito", approved:"Aprovado", rejected:"Reprovado", cancelled:"Cancelado",
@@ -47,6 +48,8 @@ const companyLocation = (company: CommercialCompany) => {
 };
 
 export function CommercialDashboard({ user, onLogout }: Props) {
+  const canManageMail = ["admin", "gestao", "super_admin"].includes(user.role);
+  const visibleTabs = tabLabels.filter(([id]) => id !== "emails" || canManageMail);
   const navigate=useNavigate(); const [tab,setTab]=useState<Tab>("cadastros");
   const [equipment,setEquipment]=useState<CommercialEquipment[]>([]); const [customers,setCustomers]=useState<CustomerLite[]>([]); const [companies,setCompanies]=useState<CommercialCompany[]>([]); const [quotes,setQuotes]=useState<CommercialQuote[]>([]); const [preventiveOrders,setPreventiveOrders]=useState<PreventiveOrder[]>([]);
   const [assetLocations,setAssetLocations]=useState<CommercialAssetLocationConfig|null>(null); const [assetMap,setAssetMap]=useState<CommercialAssetMap|null>(null);
@@ -85,7 +88,7 @@ export function CommercialDashboard({ user, onLogout }: Props) {
 
     if(hasQuoteId&&quotes.length===0) return;
 
-    if(requestedTab&&tabLabels.some(([value])=>value===requestedTab)){
+    if(requestedTab&&visibleTabs.some(([value])=>value===requestedTab)){
       setTab(requestedTab);
     }
 
@@ -140,16 +143,17 @@ export function CommercialDashboard({ user, onLogout }: Props) {
       user={user}
       onLogout={onLogout}
       sectionLabel="Comercial"
-      sectionItems={tabLabels.map(([id, label], index) => ({
+      sectionItems={visibleTabs.map(([id, label], index) => ({
         id, label,
-        icon: [Building2, PackagePlus, MapPinned, ShoppingBag, Wrench, FileText][index],
+        icon: [Building2, PackagePlus, MapPinned, ShoppingBag, Wrench, FileText, Mail][index],
         active: tab === id,
         onClick: () => setTab(id),
       }))}
     />
     <main className="com-main sentico-content"><header className="com-header sentico-page-header"><div className="sentico-page-heading"><p>SÊNTICO ERP</p><h1>Operação comercial</h1><span>Clientes, patrimônio, venda, locação e preventiva em um fluxo separado do Laboratório.</span></div><SenticoHeaderActions user={user} onLogout={onLogout} /></header>
-      <div className="com-tabs">{tabLabels.map(([value,label])=><button key={value} className={tab===value?"active":""} onClick={()=>setTab(value)}>{label}</button>)}</div>{message&&<div className="com-notice">{message}</div>}{error&&<div className="com-notice danger">{error}</div>}
+      <div className="com-tabs">{visibleTabs.map(([value,label])=><button key={value} className={tab===value?"active":""} onClick={()=>setTab(value)}>{label}</button>)}</div>{message&&<div className="com-notice">{message}</div>}{error&&<div className="com-notice danger">{error}</div>}
 
+      {tab==="emails" && canManageMail && <CommercialMailSettings/>}
       {tab==="cadastros"&&<div className="com-register-grid">
         <section className="com-card"><div className="com-section-title"><div><h2><Building2 size={19}/> Empresas emitentes</h2><p>Endereço, dados fiscais e contato usados no cabeçalho dos orçamentos.</p></div></div><div className="com-company-list">{companies.map(c=><article key={c.id}><strong>{c.trade_name||c.legal_name}</strong><span>{c.document||"Documento não informado"}</span><small>{c.email||"—"} · {c.phone||"—"}</small><small className="com-issuer-address">{companyLocation(c)}</small></article>)}</div><form className="com-form" onSubmit={saveCompany}><label>Empresa emitente<select value={companyForm.company_code} onChange={e=>selectIssuer(e.target.value)}>{companies.map((item)=><option key={item.id} value={item.company_code}>{item.trade_name||item.legal_name}</option>)}</select></label><p className="com-issuer-hint">Selecione a emitente para carregar seus dados antes de editar. Cada empresa terá seu próprio endereço no PDF.</p><label>Razão social<input required value={companyForm.legal_name} onChange={e=>setCompanyForm({...companyForm,legal_name:e.target.value})}/></label><div className="com-form-row"><label>Nome fantasia<input value={companyForm.trade_name} onChange={e=>setCompanyForm({...companyForm,trade_name:e.target.value})}/></label><label>CNPJ/CPF<input value={companyForm.document} onChange={e=>setCompanyForm({...companyForm,document:e.target.value})}/></label></div><div className="com-form-row"><label>E-mail<input type="email" value={companyForm.email} onChange={e=>setCompanyForm({...companyForm,email:e.target.value})}/></label><label>Telefone<input value={companyForm.phone} onChange={e=>setCompanyForm({...companyForm,phone:e.target.value})}/></label></div><div className="com-issuer-location"><strong>Endereço da emitente</strong><label>Endereço completo (rua, número, bairro e complemento)<input maxLength={240} placeholder="Ex.: Rua Industrial, 150, Galpão B, Bairro Centro" value={companyForm.address} onChange={e=>setCompanyForm({...companyForm,address:e.target.value})}/></label><div className="com-form-row"><label>Cidade<input maxLength={120} placeholder="Ex.: Recife" value={companyForm.city} onChange={e=>setCompanyForm({...companyForm,city:e.target.value})}/></label><label>UF<input maxLength={2} placeholder="PE" value={companyForm.state} onChange={e=>setCompanyForm({...companyForm,state:e.target.value.toUpperCase()})}/></label></div><small>Estes dados serão exibidos nos novos orçamentos vinculados à empresa selecionada.</small></div><button disabled={busy || companies.length === 0} className="com-btn primary">Salvar dados da emitente</button></form></section>
         <section className="com-card"><h2>Clientes comerciais</h2><p className="com-muted">O cliente fica no cadastro central do SÊNTICO e pode ser usado no Comercial sem duplicar dados.</p><div className="com-customer-scroll">{customers.slice(0,8).map(c=><article key={c.id}><strong>{c.trade_name||c.legal_name}</strong><span>{c.document||"Sem documento"}</span></article>)}</div><form className="com-form" onSubmit={saveCustomer}><label>Empresa vinculada<select value={customerForm.company_code} onChange={e=>setCustomerForm({...customerForm,company_code:e.target.value as CompanyCode})}>{companies.map((item)=><option key={item.id} value={item.company_code}>{item.trade_name||item.legal_name}</option>)}</select></label><label>Razão social / Nome<input required value={customerForm.legal_name} onChange={e=>setCustomerForm({...customerForm,legal_name:e.target.value})}/></label><div className="com-form-row"><label>Fantasia<input value={customerForm.trade_name} onChange={e=>setCustomerForm({...customerForm,trade_name:e.target.value})}/></label><label>CNPJ/CPF<input value={customerForm.document} onChange={e=>setCustomerForm({...customerForm,document:e.target.value})}/></label></div><div className="com-form-row"><label>E-mail<input value={customerForm.email} onChange={e=>setCustomerForm({...customerForm,email:e.target.value})}/></label><label>Telefone<input value={customerForm.phone} onChange={e=>setCustomerForm({...customerForm,phone:e.target.value})}/></label></div><button disabled={busy} className="com-btn primary">Cadastrar cliente</button></form></section>

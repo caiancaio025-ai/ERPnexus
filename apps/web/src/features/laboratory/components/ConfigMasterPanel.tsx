@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Building2, Layers3, Mail, Pencil, Plus, RefreshCw, Save, X } from "lucide-react";
+import { Building2, Layers3, Pencil, Plus, RefreshCw, Save, X } from "lucide-react";
 
 import { apiClient } from "../../../shared/api/apiClient";
 import type {
@@ -8,7 +8,6 @@ import type {
   LaboratoryLocationConfig,
   LaboratoryRackConfig,
 } from "../types";
-import { IssuerMailEditor } from "../../../shared/IssuerMailEditor";
 import { ActionButton } from "./ActionButton";
 
 type Props = {
@@ -40,7 +39,6 @@ export function ConfigMasterPanel({ mode, companies, locationConfig, canManage, 
 }
 
 function CompanyMaster({ companies, canManage, onChanged }: { companies: CompanyProfile[]; canManage: boolean; onChanged: () => Promise<void> }) {
-  const [mailCompany, setMailCompany] = useState<CompanyProfile | null>(null);
   const [form, setForm] = useState(blankCompany());
   const [editing, setEditing] = useState<CompanyProfile | null>(null);
   const [busy, setBusy] = useState(false);
@@ -144,7 +142,6 @@ function CompanyMaster({ companies, canManage, onChanged }: { companies: Company
       {!editing && <small className="lab-master-help">O código interno é permanente após o cadastro para preservar vínculos e histórico.</small>}
     </div>}
 
-    {canManage && mailCompany && <IssuerMailEditor key={mailCompany.id} code={mailCompany.company_code} name={mailCompany.trade_name || mailCompany.legal_name} close={() => setMailCompany(null)}/>}
     <div className="lab-settings-list">
       {companies.map((item) => <article key={item.id} className={!item.is_active ? "inactive" : ""}>
         <div className="lab-avatar"><Building2 size={17}/></div>
@@ -154,7 +151,6 @@ function CompanyMaster({ companies, canManage, onChanged }: { companies: Company
           <small>{[item.address, item.city, item.state].filter(Boolean).join(" · ") || "Endereço não informado"}</small>
         </div>
         {canManage && <div className="lab-settings-row-actions">
-          <ActionButton variant="secondary" icon={<Mail size={16}/>} onClick={() => setMailCompany(item)}>E-mail de orçamento</ActionButton>
           <ActionButton variant="secondary" icon={<Pencil size={16}/>} onClick={() => startEdit(item)}>Editar</ActionButton>
           <ActionButton variant={item.is_active ? "danger" : "secondary"} loading={busy} icon={<RefreshCw size={16}/>} onClick={() => void toggle(item)}>{item.is_active ? "Inativar" : "Reativar"}</ActionButton>
         </div>}

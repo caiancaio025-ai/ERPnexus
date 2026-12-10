@@ -52,6 +52,12 @@ Atenciosamente,
 {assinatura}"""
 
 
+def email_template(profile, follow_up):
+    if follow_up:
+        return (profile.follow_up_template if profile else None) or FOLLOW_UP_BODY
+    return profile.body_template if profile else DEFAULT_BODY
+
+
 def message_body(number, signature, hour, template=DEFAULT_BODY):
     greeting = "bom dia" if 5 <= hour < 12 else "boa tarde" if 12 <= hour < 18 else "boa noite"
     body = template.replace("{saudacao}", greeting).replace("{orcamento}", number)

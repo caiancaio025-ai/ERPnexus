@@ -35,6 +35,7 @@ class IssuerMailProfile(Base):
     sender: Mapped[str | None] = mapped_column(String(254))
     encrypted_password: Mapped[str | None] = mapped_column(Text)
     body_template: Mapped[str] = mapped_column(Text)
+    follow_up_template: Mapped[str | None] = mapped_column(Text)
 
 
 class CommercialEquipment(Base):
