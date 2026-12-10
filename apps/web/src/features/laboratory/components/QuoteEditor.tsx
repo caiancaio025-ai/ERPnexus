@@ -225,7 +225,7 @@ export function QuoteEditor(props: Props) {
     } finally { setBusy(null); }
   }
 
-  async function openPdf(preview: boolean) {
+  async function openPdf(preview: boolean, downloadOnly = false) {
     if (busyRef.current || initializing) return;
     // Abrir antes de iniciar a requisição assíncrona evita bloqueadores de
     // pop-up. Uma falha exibe erro no formulário e fecha a aba vazia.
@@ -249,12 +249,13 @@ export function QuoteEditor(props: Props) {
       }
       if (!quoteId) throw new Error("Não há orçamento salvo para gerar o PDF.");
       const base = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, "") || "/api";
-      const uri = alreadyEmitted || preview
-        ? `${base}/laboratory/quotes/${quoteId}/pdf?preview=${preview ? "true" : "false"}`
+      const readPdf = alreadyEmitted || preview || downloadOnly;
+      const uri = readPdf
+        ? `${base}/laboratory/quotes/${quoteId}/pdf?preview=true`
         : `${base}/laboratory/quotes/${quoteId}/emit`;
-      const layoutQuery = layout === "simple" && !alreadyEmitted ? (uri.includes("?") ? "&" : "?") + "layout=simple" : "";
+      const layoutQuery = layout === "simple" ? (uri.includes("?") ? "&" : "?") + "layout=simple" : "";
       const response = await fetch(uri + layoutQuery, {
-        method: alreadyEmitted || preview ? "GET" : "POST",
+        method: readPdf ? "GET" : "POST",
         credentials: "include", cache: "no-store", headers: { Accept: "application/pdf" },
       });
       if (!response.ok) {
@@ -273,20 +274,20 @@ export function QuoteEditor(props: Props) {
       } else {
         const anchor = document.createElement("a");
         anchor.href = link;
-        anchor.download = `orcamento-${workOrderNumber.replace(/[^a-zA-Z0-9-]/g, "")}-r${String(revision).padStart(2, "0")}.pdf`;
+        anchor.download = `orcamento-${workOrderNumber.replace(/[^a-zA-Z0-9-]/g, "")}-r${String(revision).padStart(2, "0")}${layout === "simple" ? "-simplificado" : ""}.pdf`;
         document.body.appendChild(anchor);
         anchor.click();
         anchor.remove();
       }
       window.setTimeout(() => URL.revokeObjectURL(link), 120_000);
-      if (!preview && !alreadyEmitted) {
+      if (!readPdf) {
         void props.onWorkOrderChanged?.().catch(() => undefined);
         const updated = await load(quoteId);
         if (!updated || (updated.status !== "emitted" && !updated.emitted_at)) {
           throw new Error("O PDF foi recebido, mas não foi possível confirmar o status emitido. Atualize a O.S. antes de tentar novamente.");
         }
       }
-      setNotice(preview ? "Prévia gerada com os valores gravados." : "PDF emitido com os valores confirmados no servidor.");
+      setNotice(preview ? "Prévia gerada com os valores gravados." : readPdf ? "PDF baixado." : "Orçamento emitido.");
     } catch (cause) {
       if (previewWindow && !previewWindow.closed) previewWindow.close();
       setError(cause instanceof Error ? cause.message : "Não foi possível emitir o PDF. O rascunho foi preservado.");
@@ -432,11 +433,11 @@ export function QuoteEditor(props: Props) {
 
     {!locked && dirty && <p className="lab-quote-unsaved" role="status">Alterações pendentes. Clique em <strong>Salvar rascunho</strong> para gravar valores, legendas e fotos.</p>}
     {selectedQuote?.emitted_at && !readOnly && <QuoteEmailPanel key={selectedQuote.id} endpoint={`/laboratory/quotes/${selectedQuote.id}/email`} onSent={() => { void load(selectedQuote.id); void props.onWorkOrderChanged?.(); }} />}
-    {!locked && <label>Modelo do PDF<select value={layout} disabled={!!busy} onChange={event => setLayout(event.target.value === "simple" ? "simple" : "artistic")}>
-      <option value="artistic">Artístico (atual)</option>
+    {!readOnly && <label>Modelo para visualizar ou baixar<select value={layout} disabled={!!busy} onChange={event => setLayout(event.target.value === "simple" ? "simple" : "artistic")}>
+      <option value="artistic">Artístico</option>
       <option value="simple">Simplificado (estilo DANFE)</option>
     </select></label>}
-    <footer className="lab-quote-footer">{!readOnly && <><ActionButton variant="danger" loading={busy==="delete"} icon={<Trash2 size={17}/>} disabled={!selected || locked || !!busy} onClick={()=>void remove()}>{busy==="delete"?"Excluindo...":"Excluir rascunho"}</ActionButton>{(!selectedQuote || selectedQuote.status === "emitted" || Boolean(selectedQuote.emitted_at)) && <ActionButton variant="secondary" icon={<FilePlus2 size={17}/>} disabled={!!busy} onClick={()=>void newRevision()}>Nova revisão</ActionButton>}</>}<span/>{!readOnly && <ActionButton variant="secondary" icon={<Eye size={17}/>} disabled={!!busy} onClick={()=>void openPdf(true)}>Visualizar PDF</ActionButton>}{!readOnly && <><ActionButton loading={busy==="save" || busy==="emit"} success={saved} icon={<Save size={17}/>} disabled={locked || !!busy} onClick={()=>void save()}>{saved?"Orçamento salvo":"Salvar rascunho"}</ActionButton><ActionButton loading={busy==="emit"} icon={<FileDown size={17}/>} disabled={!!busy} onClick={()=>void openPdf(false)}>{locked ? "Baixar PDF emitido" : "Salvar e emitir PDF"}</ActionButton></>}</footer>
+    <footer className="lab-quote-footer">{!readOnly && <><ActionButton variant="danger" loading={busy==="delete"} icon={<Trash2 size={17}/>} disabled={!selected || locked || !!busy} onClick={()=>void remove()}>{busy==="delete"?"Excluindo...":"Excluir rascunho"}</ActionButton>{(!selectedQuote || selectedQuote.status === "emitted" || Boolean(selectedQuote.emitted_at)) && <ActionButton variant="secondary" icon={<FilePlus2 size={17}/>} disabled={!!busy} onClick={()=>void newRevision()}>Nova revisão</ActionButton>}</>}<span/>{!readOnly && <ActionButton variant="secondary" icon={<Eye size={17}/>} disabled={!!busy} onClick={()=>void openPdf(true)}>Visualizar PDF</ActionButton>}{!readOnly && <><ActionButton loading={busy==="save" || busy==="emit"} success={saved} icon={<Save size={17}/>} disabled={locked || !!busy} onClick={()=>void save()}>{saved?"Orçamento salvo":"Salvar rascunho"}</ActionButton><ActionButton variant="secondary" icon={<FileDown size={17}/>} disabled={!!busy} onClick={()=>void openPdf(false, true)}>Baixar PDF</ActionButton>{!locked && <ActionButton loading={busy==="emit"} icon={<FileDown size={17}/>} disabled={!!busy} onClick={()=>void openPdf(false)}>Salvar e emitir PDF</ActionButton>}</>}</footer>
   </div>;
 }
 function Field({label,value,onChange,disabled=false}:{label:string;value:string;onChange:(v:string)=>void;disabled?:boolean}){return <label>{label}<input disabled={disabled} value={value} onChange={(e)=>onChange(e.target.value)}/></label>}

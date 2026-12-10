@@ -439,6 +439,7 @@ class LaboratoryQuote(Base):
     __tablename__ = "laboratory_quotes"
     email_history: Mapped[dict | None] = mapped_column(JSON)
     emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    issued_simple_pdf: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     issued_customer_id: Mapped[int | None] = mapped_column(Integer)
     issued_pdf: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     payment_terms_fixed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

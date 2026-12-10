@@ -2720,13 +2720,14 @@ async def quote_pdf_endpoint(
     work_order = await _work_order_or_404(db, quote.work_order_id)
     _require_quote_permission(user)
 
+    disposition = "inline" if preview else "attachment"
+    suffix = "-simplificado" if layout == "simple" else ""
+    headers = {"Content-Disposition": f'{disposition}; filename="orcamento-{work_order.number}-r{quote.revision:02d}{suffix}.pdf"'}
     if quote.emitted_at:
-        stored_pdf = await db.scalar(select(LaboratoryQuote.issued_pdf).where(LaboratoryQuote.id == quote_id))
+        column = LaboratoryQuote.issued_simple_pdf if layout == "simple" else LaboratoryQuote.issued_pdf
+        stored_pdf = await db.scalar(select(column).where(LaboratoryQuote.id == quote_id))
         if stored_pdf:
-            disposition = "inline" if preview else "attachment"
-            return Response(stored_pdf, media_type="application/pdf", headers={
-                "Content-Disposition": f'{disposition}; filename="orcamento-{work_order.number}-r{quote.revision:02d}.pdf"'
-            })
+            return Response(stored_pdf, media_type="application/pdf", headers=headers)
 
     if not preview and not (quote.technical_report or "").strip():
         raise HTTPException(
@@ -2734,13 +2735,14 @@ async def quote_pdf_endpoint(
             detail="Preencha o diagnóstico técnico / laudo antes de emitir o orçamento.",
         )
 
-    company_profile = await db.scalar(
-        select(CommercialCompanyProfile).where(
-            CommercialCompanyProfile.company_code == work_order.company_code
-        )
-    )
-    if company_profile is None:
-        raise HTTPException(status_code=422, detail="Empresa emissora não cadastrada no Config Master.")
+    if quote.company_snapshot:
+        company_payload = json.loads(quote.company_snapshot)
+    else:
+        company_profile = await db.scalar(select(CommercialCompanyProfile).where(
+            CommercialCompanyProfile.company_code == work_order.company_code))
+        if company_profile is None:
+            raise HTTPException(status_code=422, detail="Empresa emissora não cadastrada no Config Master.")
+        company_payload = _company_snapshot_payload(company_profile)
 
     # PDF primeiro, alteração do status depois: falha em uma imagem não pode
     # bloquear permanentemente uma revisão cuja emissão não foi concluída.
@@ -2748,7 +2750,8 @@ async def quote_pdf_endpoint(
     if not preview and quote.emitted_at is None:
         issued_at = datetime.now(UTC)
 
-    customer = await db.get(LaboratoryCustomer, work_order.customer_id) if work_order.customer_id else None
+    customer_id = quote.issued_customer_id if quote.issued_customer_id is not None else work_order.customer_id
+    customer = await db.get(LaboratoryCustomer, customer_id) if customer_id else None
     photo_payload: list[tuple[str, str | None]] = []
     for photo in quote.photos:
         try:
@@ -2757,23 +2760,11 @@ async def quote_pdf_endpoint(
             continue
         if path.exists() and photo.document.mime_type.startswith("image/"):
             photo_payload.append((str(path), photo.caption))
-    company_payload = (
-        json.loads(quote.company_snapshot)
-        if quote.company_snapshot
-        else _company_snapshot_payload(company_profile)
-    )
+    args = (work_order, work_order.equipment, quote, customer, photo_payload, company_payload, issued_at)
     try:
-        pdf_bytes = await asyncio.to_thread(
-            quote_pdf,
-            work_order,
-            work_order.equipment,
-            quote,
-            customer,
-            photo_payload,
-            company_payload,
-            issued_at,
-            **({"simple": True} if layout == "simple" and not quote.emitted_at else {}),
-        )
+        pdf_bytes = await asyncio.to_thread(quote_pdf, *args, simple=layout == "simple")
+        if issued_at is not None:
+            other_pdf = await asyncio.to_thread(quote_pdf, *args, simple=layout != "simple")
     except Exception as exc:
         raise HTTPException(
             status_code=422,
@@ -2788,7 +2779,8 @@ async def quote_pdf_endpoint(
         quote.emitted_at = issued_at
         quote.status = "emitted"
         work_order.version += 1
-        quote.issued_pdf = pdf_bytes
+        quote.issued_pdf = pdf_bytes if layout == "artistic" else other_pdf
+        quote.issued_simple_pdf = pdf_bytes if layout == "simple" else other_pdf
         quote.issued_customer_id = work_order.customer_id
         await work_order_activity(db, actor=user, work_order=work_order, module="orcamentos", action="quote_issued",
             title=f"Orçamento emitido · OS {work_order.number}",
@@ -2796,17 +2788,7 @@ async def quote_pdf_endpoint(
         await db.commit()
         await db.refresh(quote)
 
-    disposition = "inline" if preview else "attachment"
-    return Response(
-        content=pdf_bytes,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": (
-                f'{disposition}; filename="orcamento-{work_order.number}-'
-                f'r{quote.revision:02d}.pdf"'
-            )
-        },
-    )
+    return Response(pdf_bytes, media_type="application/pdf", headers=headers)
 
 
 # -------------------------------------------------------------- documents --

@@ -11,7 +11,7 @@ As senhas de app ficam criptografadas no banco. Inclua a chave `.issuer-mail/cre
 
 ## Configuração da instalação
 
-Atualize a API e a interface web e aplique a migração Alembic `20261210_02`. Os atualizadores incluídos já têm essa revisão como alvo.
+Atualize a API e a interface web e aplique a migração Alembic `20261210_03`. Os atualizadores incluídos já têm essa revisão como alvo.
 
 Para usar a opção **SMTP padrão da instalação**, configure no Compose de produção o arquivo `.env.production` da instalação. Nos ambientes locais, use o arquivo de ambiente passado ao Docker Compose. Preencha com os dados da conta que enviará os orçamentos.
 
@@ -44,3 +44,7 @@ A operação também está disponível para orçamentos conjuntos e comerciais. 
 ## Imprimir a etiqueta de entrega
 
 Na OS liberada para entrega, confira a NF de entrada e a de saída. Quando a entrada for SNF, a saída é opcional. Em garantia, confira o ciclo indicado. Preencha o solicitante se necessário e clique em **Salvar OS e abrir para impressão**. Na nova aba, imprima o PDF em papel de **40 × 40 mm**, em tamanho real (100%).
+
+## Formato do PDF da OS
+
+Na revisão desejada, selecione **Modelo para visualizar ou baixar** e clique em **Baixar PDF**. Para enviar o orçamento ou cobrar retorno, escolha **Formato do PDF em anexo** no painel de e-mail. Os dois seletores são independentes e também funcionam nas revisões já emitidas.

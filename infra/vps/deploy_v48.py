@@ -453,7 +453,7 @@ def inventory_snapshot(revision: str) -> dict:
     before hashing, so a legacy snapshot equals the upgraded snapshot only when
     all existing fields and the new default value were preserved.
     """
-    if revision not in {"20261123_02", "20261126_01", "20261126_02", "20261126_03", "20261126_04", "20261209_01", "20261209_02", "20261209_03", "20261210_01", "20261210_02"}:
+    if revision not in {"20261123_02", "20261126_01", "20261126_02", "20261126_03", "20261126_04", "20261209_01", "20261209_02", "20261209_03", "20261210_01", "20261210_02", "20261210_03"}:
         raise CheckError("Revisão não suportada para a conferência do estoque.")
     from sqlalchemy import create_engine, text
     from sqlalchemy.engine import make_url

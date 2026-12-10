@@ -142,6 +142,8 @@ pyjwt==2.15.1
     # via nexus-api (pyproject.toml)
 pymupdf==1.28.2
     # via nexus-api (pyproject.toml)
+pypdf==6.21.4
+    # via nexus-api (pyproject.toml)
 pytest==9.2.0
     # via
     #   nexus-api (pyproject.toml)

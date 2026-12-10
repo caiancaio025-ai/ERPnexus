@@ -1,6 +1,7 @@
 import asyncio
 import json
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -30,6 +31,7 @@ router = APIRouter()
 class SendQuote(BaseModel):
     recipients: list[str] = Field(min_length=1, max_length=100)
     retry_unknown: bool = False
+    layout: Literal["artistic", "simple"] = "artistic"
 
 
 class IssuerMailInput(BaseModel):
@@ -155,7 +157,7 @@ def register(prefix, module, model):
                 raise HTTPException(404, "Orçamento não encontrado.")
             order = await lab._work_order_or_404(db, quote.work_order_id)
             if quote.issued_customer_id is None:
-                frozen = await db.scalar(select(LaboratoryQuote.issued_pdf.is_not(None)).where(LaboratoryQuote.id == quote_id))
+                frozen = await db.scalar(select(LaboratoryQuote.issued_pdf.is_not(None) | LaboratoryQuote.issued_simple_pdf.is_not(None)).where(LaboratoryQuote.id == quote_id))
                 if frozen:
                     raise HTTPException(409, "Esta revisão foi emitida sem cliente vinculado. Vincule o cliente à OS e emita uma nova revisão.")
             customer_id = quote.issued_customer_id or order.customer_id
@@ -230,14 +232,20 @@ def register(prefix, module, model):
         if not recipients:
             return mail_panel(options, history, follow_up)
 
+        if payload.layout == "simple" and model is not LaboratoryQuote:
+            raise HTTPException(422, "O modelo simplificado é específico do orçamento individual da OS.")
         if model is LaboratoryGroupedQuote:
             pdf = await grouped._stored_pdf(db, quote)
         elif model is CommercialQuote:
             pdf = (await commercial.quote_pdf(quote_id, user, db)).body
             quote.issued_pdf = pdf
         else:
-            pdf = (await lab.quote_pdf_endpoint(quote_id, True, user, db)).body
-            quote.issued_pdf, quote.issued_customer_id = pdf, customer_id
+            pdf = (await lab.quote_pdf_endpoint(quote_id, True, user, db, layout=payload.layout)).body
+            if payload.layout == "simple":
+                quote.issued_simple_pdf = pdf
+            else:
+                quote.issued_pdf = pdf
+            quote.issued_customer_id = customer_id
         try:
             profile = await db.get(IssuerMailProfile, company)
             transport = mail_settings(profile)
@@ -251,7 +259,8 @@ def register(prefix, module, model):
         attempt = str(uuid4())
         for addr in recipients:
             save_record(history, addr.casefold(), {"status": "pending", "time": now.isoformat(),
-                        "sender": user.name, "attempt": attempt}, follow_up)
+                        "sender": user.name, "attempt": attempt,
+                        **({"layout": payload.layout} if model is LaboratoryQuote else {})}, follow_up)
         quote.email_history = history
         await db.commit()
 
