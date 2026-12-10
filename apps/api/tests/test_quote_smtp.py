@@ -18,7 +18,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 from reportlab.pdfgen.canvas import Canvas
 
-from app.core.quote_smtp import compose, mailbox, message_body, transmit
+from app.core.quote_smtp import FOLLOW_UP_BODY, compose, mailbox, message_body, transmit
+from app.core.quote_delivery_history import delivery_record, follow_up_due, mail_panel, save_record
 
 
 class Receiver(socketserver.StreamRequestHandler):
@@ -72,6 +73,31 @@ class TestQuoteSMTP(unittest.TestCase):
         self.assertIn("Proposta A12.", msg.get_body(preferencelist=("plain",)).get_content())
         self.assertIn("Ana Silva", msg.get_body(preferencelist=("plain",)).get_content())
         self.assertIn("compras &amp; serviços", msg.get_body(preferencelist=("html",)).get_content())
+
+    def test_follow_up_deadline_and_independent_history(self):
+        now = datetime(2026, 12, 10, 12, tzinfo=UTC)
+        address = self.to[0]
+        options = [{"email": address}, {"email": self.to[1]}]
+        original = {"status": "accepted", "time": (now - timedelta(days=3)).isoformat()}
+        history = {address: original.copy(), self.to[1]: {"status": "refused"}}
+        self.assertEqual(follow_up_due(original), now)
+        self.assertIsNone(follow_up_due(history[self.to[1]]))
+        with patch("app.core.quote_delivery_history.datetime", wraps=datetime) as clock:
+            clock.now.return_value = now - timedelta(microseconds=1)
+            self.assertEqual(mail_panel(options, history, True)["contacts"], [])
+            clock.now.return_value = now
+            self.assertEqual(mail_panel(options, history, True)["contacts"], [options[0]])
+            reminder = {"status": "accepted", "time": now.isoformat()}
+            save_record(history, address, reminder, True)
+            self.assertEqual(delivery_record(history[address], True), reminder)
+            self.assertEqual(mail_panel(options, history)["history"][0]["time"], original["time"])
+            self.assertEqual(mail_panel(options, history, True)["history"][0]["time"], reminder["time"])
+        msg = compose(self.settings, self.user, "OS-135 R01", "empresa", [address], self.pdf, FOLLOW_UP_BODY)
+        plain = msg.get_body(preferencelist=("plain",)).get_content()
+        self.assertIn("podemos prosseguir", plain)
+        self.assertIn("OS-135 R01", plain)
+        self.assertIn(self.user.name, plain)
+        self.assertEqual(next(msg.iter_attachments()).get_payload(decode=True), self.pdf)
 
     def test_local_tls_delivery(self):
         with tempfile.TemporaryDirectory() as directory:

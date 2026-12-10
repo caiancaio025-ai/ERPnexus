@@ -1,6 +1,6 @@
 import asyncio
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -15,16 +15,16 @@ from app.auth.router import current_user
 from app.commercial import router as commercial
 from app.commercial.models import CommercialQuote, CommercialCompanyProfile, IssuerMailProfile
 from app.core.config import settings
+from app.core.quote_delivery_history import delivery_record, follow_up_due, mail_panel, save_record, status_at
 from app.core.db import get_db
 from app.core.issuer_mail_key import issuer_cipher
-from app.core.quote_smtp import DEFAULT_BODY, compose, mailbox, message_body, transmit
+from app.core.quote_smtp import DEFAULT_BODY, FOLLOW_UP_BODY, compose, mailbox, message_body, transmit
 from app.customers.models import CustomerContact
 from app.laboratory import grouped_quote_router as grouped
 from app.laboratory import router as lab
-from app.laboratory.models import LaboratoryCustomer, LaboratoryGroupedQuote, LaboratoryQuote
+from app.laboratory.models import LaboratoryCustomer, LaboratoryGroupedQuote, LaboratoryQuote, LaboratoryWorkOrder
 
 router = APIRouter()
-PENDING_LIMIT = timedelta(minutes=10)
 
 
 class SendQuote(BaseModel):
@@ -123,21 +123,6 @@ async def contacts(db, customer_id):
     return list(result.values())
 
 
-def status_at(record, now):
-    status = record.get("status")
-    if status == "pending" and now - datetime.fromisoformat(record["time"]) > PENDING_LIMIT:
-        return "unknown"
-    return status
-
-
-def mail_panel(options, history):
-    now = datetime.now(UTC)
-    return {"contacts": options, "history": [
-        {**record, "email": address, "status": status_at(record, now)}
-        for address, record in (history or {}).items()
-    ]}
-
-
 def register(prefix, module, model):
     access = Depends(require_module(module))
 
@@ -172,19 +157,44 @@ def register(prefix, module, model):
             raise HTTPException(409, "Emita o orçamento antes de enviar.")
         return quote, customer_id, f"{number} R{quote.revision:02d}", company, orders
 
+    async def can_follow_up(db, quote, orders):
+        if model is CommercialQuote:
+            if quote.status != "issued":
+                return False
+            family = model.quote_number == quote.quote_number
+        else:
+            if orders and await db.scalar(select(LaboratoryWorkOrder.id).where(
+                LaboratoryWorkOrder.id.in_(orders),
+                (LaboratoryWorkOrder.is_cancelled | LaboratoryWorkOrder.is_inactive |
+                 LaboratoryWorkOrder.status.in_(["approved", "rejected", "awaiting_parts", "awaiting_repair",
+                     "in_repair", "in_testing", "completed", "awaiting_pickup", "delivered", "warranty",
+                     "invoiced", "cancelled", "no_repair"]))).limit(1)):
+                return False
+            family = (model.group_id == quote.group_id if model is LaboratoryGroupedQuote
+                      else model.work_order_id == quote.work_order_id)
+        return not await db.scalar(select(model.id).where(family, model.revision > quote.revision,
+            model.status != "draft").limit(1))
+
     @router.get(prefix + "/{quote_id}/email", dependencies=[access], name="quote_email_" + module + model.__name__)
-    async def panel(quote_id: int, db=Depends(get_db), user=Depends(current_user)):
-        quote, customer_id, number, company, _ = await context(db, quote_id, user, False)
+    async def panel(quote_id: int, follow_up: bool = False, db=Depends(get_db), user=Depends(current_user)):
+        quote, customer_id, number, company, orders = await context(db, quote_id, user, False)
         profile = await db.get(IssuerMailProfile, company)
-        result = mail_panel(await contacts(db, customer_id), quote.email_history)
+        options = await contacts(db, customer_id)
+        history = quote.email_history or {}
+        deadlines = [due for contact in options if (due := follow_up_due(history.get(contact["email"].casefold(), {})))]
+        available = bool(deadlines) and await can_follow_up(db, quote, orders)
+        if follow_up and not available:
+            raise HTTPException(409, "O acompanhamento está indisponível para esta revisão.")
+        result = mail_panel(options, history, follow_up)
+        result["follow_up_at"] = min(deadlines).isoformat() if available else None
         result["sender"] = profile.sender if profile and profile.sender else settings.smtp_from
-        result["subject"] = f"Orçamento nº {number}"
+        result["subject"] = f"Retorno sobre o orçamento nº {number}" if follow_up else f"Orçamento nº {number}"
         result["body"] = message_body(number, user.name, datetime.now(ZoneInfo(settings.smtp_timezone)).hour,
-                                      profile.body_template if profile else DEFAULT_BODY)
+                                      FOLLOW_UP_BODY if follow_up else profile.body_template if profile else DEFAULT_BODY)
         return result
 
     @router.post(prefix + "/{quote_id}/email", dependencies=[access], name="send_email_" + module + model.__name__)
-    async def send(quote_id: int, payload: SendQuote, db=Depends(get_db), user=Depends(current_user)):
+    async def send(quote_id: int, payload: SendQuote, follow_up: bool = False, db=Depends(get_db), user=Depends(current_user)):
         quote, customer_id, number, company, orders = await context(db, quote_id, user, True)
         options = await contacts(db, customer_id)
         allowed = {item["email"].casefold(): item["email"] for item in options}
@@ -193,15 +203,22 @@ def register(prefix, module, model):
             raise HTTPException(422, "Selecione apenas endereços ativos do cadastro deste cliente.")
         now = datetime.now(UTC)
         history = dict(quote.email_history or {})
+        if follow_up and not await can_follow_up(db, quote, orders):
+            raise HTTPException(409, "O acompanhamento está indisponível para esta revisão.")
         recipients = []
         for address in selected:
-            state = status_at(history.get(address, {}), now)
+            original = history.get(address, {})
+            if follow_up:
+                due = follow_up_due(original)
+                if due is None or now < due:
+                    raise HTTPException(409, "Aguarde três dias após o envio confirmado para este destinatário.")
+            state = status_at(delivery_record(original, follow_up), now)
             if state == "pending" or (state == "unknown" and not payload.retry_unknown):
                 raise HTTPException(409, "Já existe uma tentativa em andamento ou sem confirmação. Atualize os destinatários.")
             if state != "accepted":
                 recipients.append(allowed[address])
         if not recipients:
-            return mail_panel(options, history)
+            return mail_panel(options, history, follow_up)
 
         if model is LaboratoryGroupedQuote:
             pdf = await grouped._stored_pdf(db, quote)
@@ -215,14 +232,16 @@ def register(prefix, module, model):
             profile = await db.get(IssuerMailProfile, company)
             transport = mail_settings(profile)
             msg = compose(transport, user, number, company, recipients, pdf,
-                          profile.body_template if profile else DEFAULT_BODY)
+                          FOLLOW_UP_BODY if follow_up else profile.body_template if profile else DEFAULT_BODY)
+            if follow_up:
+                msg.replace_header("Subject", f"Retorno sobre o orçamento nº {number}")
         except (ValueError, KeyError, OSError) as exc:
             raise HTTPException(503, "Confira as configurações de SMTP, remetente, fuso horário e logo na API.") from exc
 
         attempt = str(uuid4())
         for addr in recipients:
-            history[addr.casefold()] = {"status": "pending", "time": now.isoformat(),
-                                        "sender": user.name, "attempt": attempt}
+            save_record(history, addr.casefold(), {"status": "pending", "time": now.isoformat(),
+                        "sender": user.name, "attempt": attempt}, follow_up)
         quote.email_history = history
         await db.commit()
 
@@ -238,18 +257,19 @@ def register(prefix, module, model):
         accepted = False
         for addr, result in results.items():
             key = addr.casefold()
-            if history[key]["attempt"] == attempt:
-                history[key] = {**history[key], "status": result, "time": when.isoformat(),
-                                "notice": getattr(results, "notice", "") if result != "accepted" else ""}
+            record = delivery_record(history[key], follow_up)
+            if record.get("attempt") == attempt:
+                save_record(history, key, {**record, "status": result, "time": when.isoformat(),
+                            "notice": getattr(results, "notice", "") if result != "accepted" else ""}, follow_up)
                 accepted |= result == "accepted"
         quote.email_history = history
-        if accepted:
+        if accepted and not follow_up:
             quote.emailed_at = when
             for order in affected_orders:
                 await lab._set_work_order_substatus(db, work_order=order, code="quote_sent", active=True, user_id=user.id)
                 order.version += 1
         await db.commit()
-        return mail_panel(options, history)
+        return mail_panel(options, history, follow_up)
 
 
 register("/laboratory/quotes", "laboratorio", LaboratoryQuote)

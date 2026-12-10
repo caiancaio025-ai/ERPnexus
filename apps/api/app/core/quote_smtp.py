@@ -39,6 +39,19 @@ Atenciosamente.
 {assinatura}"""
 
 
+FOLLOW_UP_BODY = """Prezado(a), {saudacao}.
+
+Teve a oportunidade de avaliar o orçamento nº {orcamento}?
+
+Para organizarmos a programação do serviço, poderia nos confirmar se podemos prosseguir conforme a proposta? Se a análise ainda estiver em andamento, agradeço se puder nos indicar uma previsão de retorno.
+
+Caso precise de algum ajuste ou esclarecimento para decidir, fico à disposição.
+
+Atenciosamente,
+
+{assinatura}"""
+
+
 def message_body(number, signature, hour, template=DEFAULT_BODY):
     greeting = "bom dia" if 5 <= hour < 12 else "boa tarde" if 12 <= hour < 18 else "boa noite"
     body = template.replace("{saudacao}", greeting).replace("{orcamento}", number)

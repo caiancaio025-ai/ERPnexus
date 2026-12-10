@@ -8,10 +8,18 @@ import "./quoteMail.css";
 type Delivery = {
   email: string; status: "accepted" | "refused" | "pending" | "unknown"; time: string; sender: string; notice?: string;
 };
-type MailPanel = { sender?: string; subject?: string; body?: string; contacts: {name: string; email: string}[]; history: Delivery[] };
+type MailPanel = { follow_up_at?: string | null; sender?: string; subject?: string; body?: string; contacts: {name: string; email: string}[]; history: Delivery[] };
 const labels = { accepted: "Enviado", refused: "Falha no envio", pending: "Envio em andamento", unknown: "Sem confirmação do SMTP" };
 
 export function QuoteEmailPanel({ endpoint, onSent }: {endpoint: string; onSent: () => void}) {
+  const [followUp, setFollowUp] = useState(false);
+  return <MailForm key={endpoint + String(followUp)} endpoint={followUp ? endpoint + "?follow_up=true" : endpoint}
+    followUp={followUp} changeMode={setFollowUp} onSent={onSent}/>;
+}
+
+function MailForm({endpoint, followUp, changeMode, onSent}: {
+  endpoint: string; followUp: boolean; changeMode: (value: boolean) => void; onSent: () => void;
+}) {
   const [panel, setPanel] = useState<MailPanel | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState("");
@@ -27,6 +35,14 @@ export function QuoteEmailPanel({ endpoint, onSent }: {endpoint: string; onSent:
     return () => { active = false; };
   }, [endpoint, refresh]);
 
+  const due = panel?.follow_up_at ? Date.parse(panel.follow_up_at) : null;
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (due === null) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, due - Date.now()) + 50);
+    return () => window.clearTimeout(timer);
+  }, [due]);
+
   const history = new Map(panel?.history.map(row => [row.email.toLowerCase(), row] as const));
   const uncertain = selected.some(email => history.get(email.toLowerCase())?.status === "unknown");
 
@@ -39,7 +55,11 @@ export function QuoteEmailPanel({ endpoint, onSent }: {endpoint: string; onSent:
       const latest = result.history.filter(row => addresses.has(row.email.toLowerCase()));
       const failed = latest.find(row => row.status !== "accepted");
       if (failed) setError(failed.notice || "Um ou mais destinatários não tiveram o envio confirmado. Confira o resultado abaixo.");
-      if (latest.some(row => row.status === "accepted")) onSent();
+      if (!followUp && latest.some(row => row.status === "accepted")) {
+        onSent();
+        const updated = await apiClient.get<MailPanel>(endpoint);
+        setPanel(updated);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível confirmar o envio. Atualize os destinatários.");
     } finally { setBusy(false); }
@@ -47,7 +67,11 @@ export function QuoteEmailPanel({ endpoint, onSent }: {endpoint: string; onSent:
 
   return <section aria-label="Envio do orçamento por e-mail" className="quote-mail-card">
     <header className="quote-mail-heading"><Mail size={20}/><div><small>{panel?.sender || "Envio de orçamento"}</small><h3>{panel?.subject || "Enviar por e-mail"}</h3></div></header>
-    {panel?.body && <details className="quote-mail-preview"><summary>Conferir mensagem e assinatura</summary><p>{panel.body}</p><small>Anexo: PDF da revisão emitida</small></details>}
+    {followUp && <ActionButton type="button" variant="secondary" disabled={busy} onClick={() => changeMode(false)}>Voltar ao orçamento</ActionButton>}
+    {!followUp && due !== null && (now >= due
+      ? <ActionButton type="button" variant="secondary" icon={<Mail size={16}/>} disabled={busy} onClick={() => changeMode(true)}>Cobrar retorno</ActionButton>
+      : <small>Acompanhamento disponível em {new Date(due).toLocaleString("pt-BR")}.</small>)}
+    {panel?.body && <details className="quote-mail-preview" open={followUp || undefined}><summary>Conferir mensagem e assinatura</summary><p>{panel.body}</p><small>Anexo: PDF da revisão emitida</small></details>}
     {panel && (panel.contacts.length ? <fieldset disabled={busy} className="quote-mail-recipients"><legend>Selecione os destinatários</legend>
       {panel.contacts.map(contact => {
         const state = history.get(contact.email.toLowerCase())?.status;
@@ -58,7 +82,7 @@ export function QuoteEmailPanel({ endpoint, onSent }: {endpoint: string; onSent:
           <span><strong>{contact.name}</strong><small>{contact.email}</small></span>
         </label>;
       })}
-    </fieldset> : <p>Cadastre um e-mail em Clientes → Contatos e atualize os destinatários.</p>)}
+    </fieldset> : <p>{followUp ? "Nenhum contato com envio confirmado há três dias." : "Cadastre um e-mail em Clientes → Contatos e atualize os destinatários."}</p>)}
     {uncertain && <label><input type="checkbox" checked={retry} onChange={event => setRetry(event.target.checked)} /> Conferi o envio anterior e desejo tentar novamente.</label>}
     {!!panel?.history.length && <ul aria-label="Resultado por endereço" aria-live="polite">{panel.history.map(row =>
       <li key={row.email}>{row.email} · {labels[row.status]}{row.notice ? " · " + row.notice : ""} · {row.sender} · {new Date(row.time).toLocaleString("pt-BR")}</li>
@@ -66,7 +90,7 @@ export function QuoteEmailPanel({ endpoint, onSent }: {endpoint: string; onSent:
     {error && <p role="alert" className="quote-mail-error">{error}</p>}
     <div className="quote-mail-actions">
       <ActionButton type="button" variant="secondary" icon={<RefreshCw size={15}/>} disabled={busy} onClick={() => setRefresh(value => value + 1)}>Atualizar contatos</ActionButton>
-      <ActionButton type="button" loading={busy} icon={<Send size={16}/>} disabled={!selected.length || (uncertain && !retry)} onClick={() => void send()}>Enviar orçamento</ActionButton>
+      <ActionButton type="button" loading={busy} icon={<Send size={16}/>} disabled={!selected.length || (uncertain && !retry)} onClick={() => void send()}>{followUp ? "Enviar cobrança de retorno" : "Enviar orçamento"}</ActionButton>
     </div>
   </section>;
 }
