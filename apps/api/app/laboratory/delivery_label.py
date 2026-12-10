@@ -9,6 +9,9 @@ from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Paragraph
 
 
+DELIVERY_STATUSES = {"no_repair": "SEM CONSERTO", "awaiting_pickup": "LIBERADO"}
+
+
 def delivery_invoices(order):
     entries = [order.entry_invoice, order.entry_invoice_2, order.entry_invoice_3]
     exits = [order.exit_invoice, order.exit_invoice_2, order.exit_invoice_3]
@@ -39,7 +42,7 @@ def delivery_invoices(order):
     return ", ".join(entries), ", ".join(exits)
 
 
-def delivery_label_pdf(legal_name, trade_name, number, entry, outgoing, requester):
+def delivery_label_pdf(legal_name, trade_name, number, status, entry, outgoing, requester):
     size = 40 * mm
     edge = 1.5 * mm
     width = size - 2 * edge
@@ -72,7 +75,8 @@ def delivery_label_pdf(legal_name, trade_name, number, entry, outgoing, requeste
     canvas.setLineWidth(.6)
     canvas.line(edge, top, size-edge, top)
     order = number if number.upper().startswith("OS") else f"OS {number}"
-    rows = [(order, 17, True), ("NF DE ENTRADA", 6.5, False), (entry, 15, True),
+    rows = [(order, 17, True), (f"Status - {DELIVERY_STATUSES[status]}", 9, True),
+            ("NF DE ENTRADA", 6.5, False), (entry, 15, True),
             ("NF DE SAÍDA", 6.5, False), (outgoing or "SNF", 20, True)]
     if requester:
         rows.append((f"Solicitante: {requester}", 8, False))

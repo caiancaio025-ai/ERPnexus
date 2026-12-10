@@ -45,7 +45,7 @@ from app.laboratory.models import (
     LaboratoryWorkOrder,
     LaboratoryWorkOrderSubstatus,
 )
-from app.laboratory.delivery_label import delivery_invoices, delivery_label_pdf
+from app.laboratory.delivery_label import DELIVERY_STATUSES, delivery_invoices, delivery_label_pdf
 from app.laboratory.quote_pdf import label_pdf, quote_pdf
 from app.laboratory.quote_photos import _sync_quote_photos
 from app.laboratory.quote_items import sync_quote_items
@@ -2096,8 +2096,8 @@ async def work_order_delivery_label(
     db: AsyncSession = DB_DEP,
 ):
     order = await _work_order_or_404(db, work_order_id)
-    if order.status != "awaiting_pickup" or order.is_inactive or order.is_cancelled:
-        raise HTTPException(409, "A OS precisa estar liberada para entrega.")
+    if order.status not in DELIVERY_STATUSES or order.is_inactive or order.is_cancelled:
+        raise HTTPException(409, "A etiqueta exige uma OS ativa com status Liberado ou Sem conserto.")
     try:
         entry, outgoing = delivery_invoices(order)
     except ValueError as exc:
@@ -2105,7 +2105,7 @@ async def work_order_delivery_label(
     customer = await db.get(LaboratoryCustomer, order.customer_id) if order.customer_id else None
     content = await asyncio.to_thread(
         delivery_label_pdf, customer.legal_name if customer else order.customer_name,
-        customer.trade_name if customer else None, order.number, entry, outgoing, requester.strip(),
+        customer.trade_name if customer else None, order.number, order.status, entry, outgoing, requester.strip(),
     )
     return Response(content, media_type="application/pdf", headers={
         "Cache-Control": "no-store", "Content-Disposition": f'inline; filename="entrega-{order.id}.pdf"',

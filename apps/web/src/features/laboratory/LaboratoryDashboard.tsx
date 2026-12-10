@@ -1123,6 +1123,7 @@ function OrderDetail({ beforeDeliveryLabel, userId, error, onReload, onSuggestLo
   const [deliveryError, setDeliveryError] = useState("");
   const [printing, setPrinting] = useState(false);
 
+  const canPrintDeliveryLabel = !detail.is_inactive && ["awaiting_pickup", "no_repair"].includes(detail.status);
   const deliveryCycle = [...warrantyCycles].reverse().find(({entry, exit}) => detail[entry] || detail[exit]);
   const deliveryEntry = deliveryCycle?.entry ?? "entry_invoice";
   const deliveryExit = deliveryCycle?.exit ?? "exit_invoice";
@@ -1219,11 +1220,11 @@ function OrderDetail({ beforeDeliveryLabel, userId, error, onReload, onSuggestLo
         {canInactivate && !detail.is_inactive && <button type="button" className="lab-inactivate-action" disabled={loading} onClick={() => void leaveDetail(onInactivate)}><Trash2 size={16}/> Inativar OS</button>}
         {detail.is_inactive && <span className="lab-inactive-label">OS INATIVADA</span>}
         <ActionButton variant="secondary" icon={<Printer size={17}/>} onClick={() => window.open(`/api/laboratory/work-orders/${detail.id}/label.pdf`, "_blank", "noopener,noreferrer")}>Emitir etiqueta</ActionButton>
-        {detail.status === "awaiting_pickup" && !detail.is_inactive && <ActionButton variant="secondary" icon={<Printer size={17}/>} aria-expanded={deliveryOpen} onClick={() => setDeliveryOpen(!deliveryOpen)}>Etiqueta de entrega</ActionButton>}
+        {canPrintDeliveryLabel && <ActionButton variant="secondary" icon={<Printer size={17}/>} aria-expanded={deliveryOpen} onClick={() => setDeliveryOpen(!deliveryOpen)}>Etiqueta de entrega</ActionButton>}
         <button type="button" className="lab-close-button lab-detail-close-desktop" aria-label="Fechar detalhe da OS" disabled={loading} onClick={() => void leaveDetail(onClose)}><X /></button>
       </div>
     </header>
-    {deliveryOpen && detail.status === "awaiting_pickup" && !detail.is_inactive && <section className="lab-exit-invoices quote-mail-card">
+    {deliveryOpen && canPrintDeliveryLabel && <section className="lab-exit-invoices quote-mail-card">
       <header className="quote-mail-heading"><Printer size={20}/><div><h3>Etiqueta de entrega</h3><small>Impressão em 40 × 40 mm</small></div></header>
       <div className="lab-grid three">
         <Input label="NF de entrada ou SNF" value={detail[deliveryEntry]} onChange={value => setDetail({...detail, [deliveryEntry]: value})} />
