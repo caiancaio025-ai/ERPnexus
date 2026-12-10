@@ -51,6 +51,7 @@ export function QuoteEditor(props: Props) {
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [form, setForm] = useState<Form>(() => empty(defect, quotedValue, props.customerPaymentTerms));
+  const [layout, setLayout] = useState<"artistic" | "simple">("artistic");
   type Busy = "save" | "delete" | "upload" | "emit" | "preview" | null;
   const [busy, setBusyState] = useState<Busy>(null);
   const busyRef = useRef<Busy>(null);
@@ -251,7 +252,8 @@ export function QuoteEditor(props: Props) {
       const uri = alreadyEmitted || preview
         ? `${base}/laboratory/quotes/${quoteId}/pdf?preview=${preview ? "true" : "false"}`
         : `${base}/laboratory/quotes/${quoteId}/emit`;
-      const response = await fetch(uri, {
+      const layoutQuery = layout === "simple" && !alreadyEmitted ? (uri.includes("?") ? "&" : "?") + "layout=simple" : "";
+      const response = await fetch(uri + layoutQuery, {
         method: alreadyEmitted || preview ? "GET" : "POST",
         credentials: "include", cache: "no-store", headers: { Accept: "application/pdf" },
       });
@@ -346,6 +348,15 @@ export function QuoteEditor(props: Props) {
       setBusy(null);
     }
   }
+  const topics = form.services_description.split(/\r?\n/);
+  const topicList = useRef<HTMLOListElement>(null);
+  function replaceTopics(next: string[], focusIndex?: number) {
+    editForm({...form, services_description: next.join("\n")});
+    if (focusIndex !== undefined) {
+      requestAnimationFrame(() => topicList.current?.querySelectorAll("textarea")[focusIndex]?.focus());
+    }
+  }
+
   function updateItem(index: number, patch: Partial<QuoteItem>) { if (!editingBlocked) editForm({ ...form, items: form.items.map((item, i) => i === index ? { ...item, ...patch } : item) }); }
   const equipmentLabel = [equipmentType, manufacturer, model].filter(Boolean).join(" · ") || "Equipamento não identificado";
 
@@ -379,7 +390,21 @@ export function QuoteEditor(props: Props) {
       <div className="lab-quote-section-title"><span>01</span><div><strong>Diagnóstico e escopo técnico</strong><small>Informações que serão apresentadas ao cliente.</small></div></div>
       <div className="lab-quote-defect"><small>DEFEITO INFORMADO</small><p>{defect || "Não informado."}</p></div>
       <label>Diagnóstico técnico / laudo<textarea disabled={editingBlocked} rows={7} value={form.technical_report} onChange={(e)=>editForm({...form,technical_report:e.target.value})}/></label>
-      <label>Serviço a realizar<textarea disabled={editingBlocked} rows={6} value={form.services_description} onChange={(e)=>editForm({...form,services_description:e.target.value})}/></label>
+      <fieldset className="lab-service-topics"><legend>Serviço a realizar</legend>
+        <ol ref={topicList}>{topics.map((topic, index) => <li key={index}><div>
+          <textarea aria-label={`Tópico ${index + 1}`} rows={2} disabled={editingBlocked} value={topic}
+            onChange={e => {
+              const lines = e.target.value.split(/\r?\n/);
+              replaceTopics([...topics.slice(0, index), ...lines, ...topics.slice(index + 1)],
+                lines.length > 1 ? index + lines.length - 1 : undefined);
+            }}/>
+          {!locked && <button type="button" className="lab-icon-danger" disabled={editingBlocked || (topics.length === 1 && !topic)}
+            aria-label={`Remover tópico ${index + 1}`} onClick={() => replaceTopics(topics.filter((_, i) => i !== index),
+              Math.max(0, Math.min(index, topics.length - 2)))}><Trash2 size={16}/></button>}
+        </div></li>)}</ol>
+        {!locked && <ActionButton variant="secondary" disabled={editingBlocked} icon={<Plus size={16}/>}
+          onClick={() => replaceTopics([...topics, ""], topics.length)}>Adicionar tópico</ActionButton>}
+      </fieldset>
     </section>
 
     <section className="lab-quote-section">
@@ -407,6 +432,10 @@ export function QuoteEditor(props: Props) {
 
     {!locked && dirty && <p className="lab-quote-unsaved" role="status">Alterações pendentes. Clique em <strong>Salvar rascunho</strong> para gravar valores, legendas e fotos.</p>}
     {selectedQuote?.emitted_at && !readOnly && <QuoteEmailPanel key={selectedQuote.id} endpoint={`/laboratory/quotes/${selectedQuote.id}/email`} onSent={() => { void load(selectedQuote.id); void props.onWorkOrderChanged?.(); }} />}
+    {!locked && <label>Modelo do PDF<select value={layout} disabled={!!busy} onChange={event => setLayout(event.target.value === "simple" ? "simple" : "artistic")}>
+      <option value="artistic">Artístico (atual)</option>
+      <option value="simple">Simplificado (estilo DANFE)</option>
+    </select></label>}
     <footer className="lab-quote-footer">{!readOnly && <><ActionButton variant="danger" loading={busy==="delete"} icon={<Trash2 size={17}/>} disabled={!selected || locked || !!busy} onClick={()=>void remove()}>{busy==="delete"?"Excluindo...":"Excluir rascunho"}</ActionButton>{(!selectedQuote || selectedQuote.status === "emitted" || Boolean(selectedQuote.emitted_at)) && <ActionButton variant="secondary" icon={<FilePlus2 size={17}/>} disabled={!!busy} onClick={()=>void newRevision()}>Nova revisão</ActionButton>}</>}<span/>{!readOnly && <ActionButton variant="secondary" icon={<Eye size={17}/>} disabled={!!busy} onClick={()=>void openPdf(true)}>Visualizar PDF</ActionButton>}{!readOnly && <><ActionButton loading={busy==="save" || busy==="emit"} success={saved} icon={<Save size={17}/>} disabled={locked || !!busy} onClick={()=>void save()}>{saved?"Orçamento salvo":"Salvar rascunho"}</ActionButton><ActionButton loading={busy==="emit"} icon={<FileDown size={17}/>} disabled={!!busy} onClick={()=>void openPdf(false)}>{locked ? "Baixar PDF emitido" : "Salvar e emitir PDF"}</ActionButton></>}</footer>
   </div>;
 }

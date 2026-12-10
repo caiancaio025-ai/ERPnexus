@@ -1,6 +1,7 @@
 # pyright: basic
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from decimal import Decimal
 from html import escape
@@ -58,6 +59,15 @@ def money(value: Decimal) -> str:
 def _safe(value: object | None, fallback: str = "Não informado") -> str:
     raw = str(value).strip() if value not in (None, "") else fallback
     return escape(raw)
+
+
+def service_topics(description):
+    topics = []
+    for line in (description or "").splitlines():
+        text = re.sub(r"^(?:[0-9]{1,3}[.)]|[-•])(?:\s+|$)|^[0-9]{1,3}\s*-\s+", "", line.strip()).strip()
+        if text:
+            topics.append(text)
+    return topics
 
 
 def _effective_validity_days(quote: object) -> int:
@@ -145,8 +155,12 @@ def quote_pdf(
     photo_paths: list[tuple[str, str | None]] | None = None,
     company_profile: dict[str, object | None] | None = None,
     issued_at: datetime | None = None,
+    *, simple: bool = False,
 ) -> bytes:
-    """Gera orçamento corporativo com paginação natural e blocos legíveis."""
+    """Gera o modelo escolhido para a revisão da OS."""
+    if simple:
+        from app.laboratory.simple_quote_pdf import simple_quote_pdf
+        return simple_quote_pdf(work_order, equipment, quote, customer, photo_paths, company_profile, issued_at)
     buffer = BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -297,7 +311,15 @@ def quote_pdf(
 
     story += [_section_title("DEFEITO INFORMADO PELO CLIENTE", section), Spacer(1, 3), _text_panel(work_order.reported_defect, body), Spacer(1, 7)]
     story += [_section_title("DIAGNÓSTICO TÉCNICO / LAUDO", section), Spacer(1, 3), _text_panel(quote.technical_report, body), Spacer(1, 7)]
-    story += [_section_title("SERVIÇO A REALIZAR", section), Spacer(1, 3), _text_panel(quote.services_description, body), Spacer(1, 7)]
+    story += [_section_title("SERVIÇO A REALIZAR", section), Spacer(1, 3)]
+    topics = service_topics(quote.services_description)
+    topic_style = ParagraphStyle("service-topic", parent=body, leftIndent=24, bulletIndent=0,
+                                 bulletFontName="Helvetica-Bold", bulletFontSize=9, spaceAfter=3)
+    for index, topic in enumerate(topics, 1):
+        story.append(Paragraph(_safe(topic), topic_style, bulletText=f"{index:02d}."))
+    if not topics:
+        story.append(Paragraph("Não informado", body))
+    story.append(Spacer(1, 7))
 
     story += [_section_title("SERVIÇOS E COMPONENTES", section), Spacer(1, 3)]
     rows: list[list[object]] = [["Descrição", "Qtd.", "Unitário", "Total"]]

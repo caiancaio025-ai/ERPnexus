@@ -6,6 +6,7 @@ import unicodedata
 from datetime import UTC, date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
@@ -2696,9 +2697,10 @@ async def emit_quote_pdf(
     quote_id: int,
     user: User = CURRENT_USER_DEP,
     db: AsyncSession = DB_DEP,
+    layout: Literal["artistic", "simple"] = "artistic",
 ):
     """Emissão confirmada em resposta HTTP; evita pop-up silencioso na UI."""
-    return await quote_pdf_endpoint(quote_id=quote_id, preview=False, user=user, db=db)
+    return await quote_pdf_endpoint(quote_id=quote_id, preview=False, user=user, db=db, layout=layout)
 
 
 @router.get("/quotes/{quote_id}/pdf")
@@ -2707,6 +2709,7 @@ async def quote_pdf_endpoint(
     preview: bool = QUERY_PREVIEW,
     user: User = CURRENT_USER_DEP,
     db: AsyncSession = DB_DEP,
+    layout: Literal["artistic", "simple"] = "artistic",
 ):
     quote = (
         await db.get(LaboratoryQuote, quote_id) if preview
@@ -2769,6 +2772,7 @@ async def quote_pdf_endpoint(
             photo_payload,
             company_payload,
             issued_at,
+            **({"simple": True} if layout == "simple" and not quote.emitted_at else {}),
         )
     except Exception as exc:
         raise HTTPException(

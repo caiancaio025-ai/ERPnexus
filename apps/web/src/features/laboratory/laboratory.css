@@ -1293,3 +1293,10 @@ html[data-sentico-theme="claro"] .lab-quote-editor .lab-quote-save-confirmation 
 
 .lab-grid .lab-team-member { display:flex; align-items:center; gap:.5rem; }
 .lab-grid .lab-team-member input { width:auto; min-height:0; }
+
+.lab-service-topics{border:0;padding:0;margin:0;min-width:0}
+.lab-service-topics legend{font-weight:600}
+.lab-service-topics ol{padding-inline-start:2.2rem;margin:.5rem 0;list-style:decimal-leading-zero}
+.lab-service-topics li+li{margin-top:.4rem}
+.lab-service-topics li>div{display:flex;align-items:center;gap:.5rem}
+.lab-service-topics textarea{flex:1;min-width:0}
