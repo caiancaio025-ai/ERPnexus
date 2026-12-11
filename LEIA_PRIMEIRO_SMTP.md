@@ -11,7 +11,7 @@ As senhas de app ficam criptografadas no banco. Inclua a chave `.issuer-mail/cre
 
 ## Configuração da instalação
 
-Atualize a API e a interface web e aplique a migração Alembic `20261211_04`. Os atualizadores incluídos já têm essa revisão como alvo.
+Atualize a API e a interface web e aplique a migração Alembic `20261211_05`. Os atualizadores incluídos já têm essa revisão como alvo.
 
 Para usar a opção **SMTP padrão da instalação**, configure no Compose de produção o arquivo `.env.production` da instalação. Nos ambientes locais, use o arquivo de ambiente passado ao Docker Compose. Preencha com os dados da conta que enviará os orçamentos.
 

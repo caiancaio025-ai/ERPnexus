@@ -1841,6 +1841,17 @@ async def change_status(
             status_code=409,
             detail="Esta OS foi alterada por outra pessoa. Recarregue antes de aplicar o status.",
         )
+    if payload.status == "awaiting_parts":
+        raise HTTPException(422, "Ag. peça é definido quando Compras autoriza uma solicitação.")
+    await _apply_status_change(db, work_order, payload, user)
+    await db.commit()
+    return _to_work_order_output(
+        await _work_order_or_404(db, work_order.id),
+        include_sensitive_values=user_can_view_sensitive_values(user.role),
+    )
+
+
+async def _apply_status_change(db, work_order, payload, user):
     if payload.status == "quote_sent":
         raise HTTPException(422, "O envio é registrado pelo SMTP na aba Orçamento.")
     is_builtin_status = payload.status in WORK_ORDER_STATUSES
@@ -1937,11 +1948,6 @@ async def change_status(
                 title=f"OS {work_order.number} · Análise técnica concluída",
                 message=f"{user.name} concluiu a análise e encaminhou a OS para orçamento.",
                 details=payload.note, exclude_roles={"gestao", "super_admin"})
-        await db.commit()
-    return _to_work_order_output(
-        await _work_order_or_404(db, work_order.id),
-        include_sensitive_values=user_can_view_sensitive_values(user.role),
-    )
 
 
 @router.post(
@@ -2792,12 +2798,19 @@ async def quote_pdf_endpoint(
     return Response(pdf_bytes, media_type="application/pdf", headers=headers)
 
 
+def can_complete_analysis(order):
+    return (not order.is_inactive and not order.is_cancelled
+            and (order.status in {"received", "awaiting_analysis", "in_analysis", "warranty"}
+                 or order.status not in WORK_ORDER_STATUSES))
+
+
 def analysis_result(order):
     return {
         "description": order.analysis_description,
         "suggested_part_value": order.suggested_part_value,
         "confirmed_at": order.analysis_confirmed_at,
         "confirmed_by": order.analysis_confirmed_by,
+        "can_complete": can_complete_analysis(order),
     }
 
 
@@ -2814,12 +2827,18 @@ async def confirm_analysis(work_order_id: int, payload: ConfirmAnalysisInput,
         raise HTTPException(409, "Esta OS está inativa.")
     if order.analysis_confirmed_at != payload.previous_confirmation:
         raise HTTPException(409, "A análise foi atualizada por outra pessoa. Reabra a aba para conferir.")
+    if payload.complete and not can_complete_analysis(order):
+        raise HTTPException(409, "A OS mudou de etapa. Reabra a aba para conferir o status.")
     order.analysis_description = payload.description
     order.suggested_part_value = payload.suggested_part_value
     order.analysis_confirmed_at = datetime.now(UTC)
     order.analysis_confirmed_by = user.name
     db.add(LaboratoryAuditEvent(work_order_id=order.id, user_id=user.id,
                                 action="analysis_confirmed", description="Análise técnica confirmada."))
+    if payload.complete:
+        await _apply_status_change(db, order, StatusChangeInput(
+            status="awaiting_quote", version=order.version, note="Análise concluída em Dados técnicos."
+        ), user)
     await db.commit()
     return analysis_result(order)
 
@@ -2966,7 +2985,7 @@ async def delete_document(
 
 from app.purchasing.material_models import MaterialRequest
 from app.purchasing.material_schemas import MaterialRequestCreate, MaterialRequestOutput
-from app.purchasing.material_service import event as material_event, next_material_request_code, output_rows, sync_parts_status
+from app.purchasing.material_service import event as material_event, next_material_request_code, output_rows
 
 
 @router.get("/work-orders/{work_order_id}/materials", response_model=list[MaterialRequestOutput])
@@ -3032,7 +3051,6 @@ async def create_material_request_for_work_order(
         target="awaiting_approval",
         note="Solicitação criada pelo laboratório.",
     ))
-    await sync_parts_status(db, request, user.id)
     await material_request_activity(db, actor=user, request=request, action="material_requested",
         title=f"Solicitação {request.code} criada", message=f"{user.name} solicitou {request.quantity}x {request.item_name} para esta OS.")
     await db.commit()

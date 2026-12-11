@@ -1,0 +1,19 @@
+.erp-scan { display: grid; gap: .55rem; min-width: 0; justify-items: start; }
+.erp-scan .erp-scan__trigger { display: inline-flex; align-items: center; justify-content: center; gap: .55rem; min-height: 42px; padding: .6rem 1rem; background: #155f82; border: 1px solid #3286a9; color: white; border-radius: 9px; font: inherit; font-weight: 650; cursor: pointer; }
+.erp-scan .erp-scan__trigger:hover:enabled { background: #19739b; }
+.erp-scan .erp-scan__trigger:disabled { opacity: .65; cursor: wait; }
+.erp-scan details, .erp-scan p, .erp-scan__links { font-size: .85rem; line-height: 1.4; }
+.erp-scan p { margin: .25rem 0; }
+.erp-scan summary { cursor: pointer; }
+.erp-scan a { display: inline-flex; align-items: center; gap: .35rem; text-decoration: underline; }
+.erp-scan__links { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.customer-document-actions { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: .75rem; flex-wrap: wrap; }
+.customer-document-actions > button { min-height: 42px; }
+.equipment-documents--fiscal .equipment-documents__header { display: grid; justify-content: stretch; padding: 16px; border: 1px solid rgba(92,141,168,.4); border-radius: 12px; gap: 16px; }
+.equipment-documents--fiscal .equipment-documents__actions { display: grid; align-items: start; grid-template-columns: auto minmax(0,1fr); gap: .75rem; }
+.equipment-documents--fiscal .equipment-documents__actions > label:first-child { grid-column: 1 / -1; display: grid; gap: .3rem; max-width: 26rem; }
+.equipment-documents--fiscal .equipment-documents__upload { min-height: 42px; box-sizing: border-box; justify-content: center; }
+@media(max-width:540px) {
+  .equipment-documents--fiscal .equipment-documents__actions { grid-template-columns: minmax(0,1fr); }
+  .equipment-documents--fiscal .erp-scan__trigger { width: 100%; }
+}

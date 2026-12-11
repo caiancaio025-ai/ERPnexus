@@ -287,7 +287,7 @@ async def build_summary(user: User, db: AsyncSession,
         if visible_quotes:
             queues.append(await _os_queue(db, key="quotes_pending", title="Orçamentos a elaborar",
                 description="Equipamentos analisados ainda sem orçamento emitido",
-                tone="warning", statuses=("in_analysis", "awaiting_quote"),
+                tone="warning", statuses=("awaiting_quote",),
                 status_label="Analisado", tab="quote", require_unquoted=True, period=period))
 
     purchases: list[PurchaseOrder] = []

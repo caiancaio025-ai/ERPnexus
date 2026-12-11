@@ -95,13 +95,13 @@ async def sync_parts_status(db, request, user_id):
     ).with_for_update(of=LaboratoryWorkOrder).execution_options(populate_existing=True))
     if not order or order.is_inactive or order.is_cancelled:
         return
-    if request.status == "awaiting_approval":
+    if request.status == "approved":
         if order.status not in {"completed", "awaiting_pickup", "delivered", "invoiced", "cancelled", "no_repair"}:
-            record_parts_status(db, order, "awaiting_parts", f"Peça solicitada em {request.code}.", user_id)
+            record_parts_status(db, order, "awaiting_parts", f"Compra de peça autorizada em {request.code}.", user_id)
     elif order.status == "awaiting_parts":
         statuses = set((await db.scalars(select(MaterialRequest.status).where(
             MaterialRequest.work_order_id == order.id,
-            MaterialRequest.status.notin_(("cancelled", "rejected")),
+            MaterialRequest.status.notin_(("awaiting_approval", "cancelled", "rejected")),
         ))).all())
         if statuses and statuses <= {"received", "delivered_to_lab"}:
             record_parts_status(db, order, "awaiting_repair", "Todas as peças solicitadas foram recebidas.", user_id)

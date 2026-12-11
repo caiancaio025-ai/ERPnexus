@@ -68,7 +68,7 @@ export function EquipmentDocumentsPanel({ workOrderId, fiscal = false }: { workO
 
   const previewUrl = (id: number) => `/api/laboratory/documents/${id}/preview`;
 
-  return <section className="equipment-documents">
+  return <section className={`equipment-documents ${fiscal ? "equipment-documents--fiscal" : ""}`}>
     <header className="equipment-documents__header">
       <div>
         <h3>{fiscal ? <><FileText size={20} /> Documentos da OS</> : <><Image size={20} /> Fotos do equipamento</>}</h3>
@@ -84,7 +84,7 @@ export function EquipmentDocumentsPanel({ workOrderId, fiscal = false }: { workO
           <input disabled={busy} type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf"
             onChange={(event) => { void upload(Array.from(event.target.files ?? [])); event.currentTarget.value = ""; }} />
         </label>
-        {fiscal ? <ScannerCapture key={category} disabled={busy} order={workOrderId} category={category} onComplete={load} /> : <button type="button" className={`equipment-documents__upload ${busy ? "disabled" : ""}`} disabled={busy} onClick={() => setShowCamera(true)}>
+        {fiscal ? <ScannerCapture key={category} disabled={busy} destination="OS" startUrl={`/laboratory/work-orders/${workOrderId}/scans?category=${category}`} onComplete={load} /> : <button type="button" className={`equipment-documents__upload ${busy ? "disabled" : ""}`} disabled={busy} onClick={() => setShowCamera(true)}>
           <Camera size={17} />
           <span>Tirar foto</span>
         </button>}
@@ -92,7 +92,7 @@ export function EquipmentDocumentsPanel({ workOrderId, fiscal = false }: { workO
     </header>
 
     {error && <div className="equipment-documents__error">{error}</div>}
-    {!documents.length && <div className="equipment-documents__empty">Nenhuma foto ou documento anexado nesta O.S.</div>}
+    {!documents.length && <div className="equipment-documents__empty">{fiscal ? "Nenhum documento anexado a esta OS." : "Nenhuma foto ou documento anexado nesta OS."}</div>}
 
     {showCamera && <CameraCapture title="Foto do equipamento" onClose={() => setShowCamera(false)} onCapture={(file) => {
       setShowCamera(false);

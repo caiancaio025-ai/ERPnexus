@@ -1,3 +1,4 @@
+import { ScannerCapture } from "../laboratory/components/ScannerCapture";
 import { CustomerOrderDocuments } from "../laboratory/components/OrderDocumentList";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -419,9 +420,15 @@ function Documents({ customer }: { customer: CustomerDetail }) {
   }
 
   return <div className="customer-panel">
-    <CustomerOrderDocuments key={customer.id} customer={customer.id} />
     <SectionTitle icon={Paperclip} title="Documentos" subtitle="Arquivos comerciais, fiscais e operacionais vinculados ao cliente." />
-    <div className="document-upload expanded"><label><span>Categoria</span><select value={category} onChange={(e) => setCategory(e.target.value)}><option value="nfe">NF-e</option><option value="nfse">NFS-e</option><option value="nfd">NFD</option><option value="quote">Orçamento</option><option value="purchase_order">Pedido de compra</option><option value="contract">Contrato</option><option value="other">Outros</option></select></label><Field label="Número / referência" value={reference} onChange={setReference}/><Field label="Emissão" type="date" value={issue} onChange={setIssue}/><Field label="Validade" type="date" value={expiration} onChange={setExpiration}/><label className="document-file"><span>Arquivo</span><input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)}/></label><Field label="Observação" value={notes} onChange={setNotes}/><button className="customers-primary" onClick={() => void upload()} disabled={!file}><Upload size={16}/>Anexar</button></div>
+    <div className="document-upload expanded"><label><span>Categoria</span><select value={category} onChange={(e) => setCategory(e.target.value)}><option value="nfe">NF-e</option><option value="nfse">NFS-e</option><option value="nfd">NFD</option><option value="quote">Orçamento</option><option value="purchase_order">Pedido de compra</option><option value="contract">Contrato</option><option value="other">Outros</option></select></label><Field label="Número / referência" value={reference} onChange={setReference}/><Field label="Emissão" type="date" value={issue} onChange={setIssue}/><Field label="Validade" type="date" value={expiration} onChange={setExpiration}/><label className="document-file"><span>Arquivo</span><input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)}/></label><Field label="Observação" value={notes} onChange={setNotes}/><div className="customer-document-actions">
+      <button className="customers-primary" onClick={() => void upload()} disabled={!file}><Upload size={16}/>Anexar arquivo</button>
+      <ScannerCapture destination="cliente" startUrl={`/laboratory/customers/${customer.id}/scans`} fields={{
+        category, ...(reference.trim() && {reference_number: reference.trim()}),
+        ...(issue && {issue_date: issue}), ...(expiration && {expiration_date: expiration}),
+        ...(notes.trim() && {notes: notes.trim()}),
+      }} onComplete={() => loadPage(1)} />
+    </div></div>
     <section className="customer-document-search" aria-label="Pesquisar documentos do cliente">
       <div className="customer-document-search-head"><div><strong><Search size={17}/> Localizar documentos</strong><span>Busque em todas as páginas por referência, nome do arquivo, observação ou categoria.</span></div><small>{data.total} resultado(s)</small></div>
       <div className="customer-document-filters">
@@ -439,6 +446,7 @@ function Documents({ customer }: { customer: CustomerDetail }) {
       <span>{loadingPage ? "Carregando..." : `Página ${data.page} de ${data.pages} · ${data.total} documentos`}</span>
       <button disabled={loadingPage || data.page >= data.pages} onClick={() => void loadPage(data.page + 1)}>Próxima<ChevronRight size={15}/></button>
     </footer>
+    <CustomerOrderDocuments key={customer.id} customer={customer.id} />
   </div>;
 }
 

@@ -13,6 +13,7 @@ OS_DOCUMENT_CATEGORIES = ("nf_entrada", "nf_saida", "nfse", "canhoto")
 
 
 class ConfirmAnalysisInput(BaseModel):
+    complete: bool = False
     description: str = Field(min_length=1, max_length=10000)
     suggested_part_value: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
     previous_confirmation: datetime | None = None

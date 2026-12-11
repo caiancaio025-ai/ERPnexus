@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from app.laboratory import router as lab
 from app.laboratory.models import LaboratoryStatusHistory, LaboratoryTechnician
-from app.laboratory.schemas import WorkOrderUpdate
+from app.laboratory.schemas import ConfirmAnalysisInput, StatusChangeInput, WorkOrderUpdate
 from app.laboratory.service import list_work_orders_page
 from app.purchasing import router as purchases
 from app.purchasing.material_schemas import MaterialRequestCreate, MaterialRequestUpdate
@@ -15,10 +15,12 @@ async def test_pending_until_last_physical_receipt(context):
     db, user, _, order = context
     requests = []
     for name in ["Resistor 1k", "Capacitor"]:
+        previous_status = order.status
         request = await lab.create_material_request_for_work_order(order.id, MaterialRequestCreate(
             item_name=name, quantity=2, inventory_destination="new", inventory_mode="bulk",
             inventory_category="componentes", inventory_name=name,
         ), user, db)
+        assert order.status == previous_status
         requests.append(request)
         for status in ["approved", "purchasing", "purchased"]:
             await purchases.update_material_request(request.id, MaterialRequestUpdate(
@@ -32,6 +34,30 @@ async def test_pending_until_last_physical_receipt(context):
     assert list(await db.scalars(select(LaboratoryStatusHistory.new_status).where(
         LaboratoryStatusHistory.work_order_id == order.id,
     ).order_by(LaboratoryStatusHistory.id))) == ["awaiting_parts", "awaiting_repair"]
+
+
+async def test_analysis_to_quote_then_buyer_authorization(context):
+    import pytest
+    from fastapi import HTTPException
+    db, user, _, order = context
+    await lab.confirm_analysis(order.id, ConfirmAnalysisInput(
+        description="Trocar capacitor", suggested_part_value="10.50", complete=True,
+    ), user, db)
+    assert order.status == "awaiting_quote"
+    assert order.suggested_part_value == Decimal("10.50")
+    pending = await lab.create_material_request_for_work_order(order.id, MaterialRequestCreate(
+        item_name="Capacitor", quantity=1, inventory_destination="new", inventory_mode="bulk",
+        inventory_name="Capacitor", inventory_category="componentes",
+    ), user, db)
+    assert order.status == "awaiting_quote"
+    with pytest.raises(HTTPException) as error:
+        await lab.change_status(order.id, StatusChangeInput(status="awaiting_parts", version=order.version), user, db)
+    assert error.value.status_code == 422
+    await purchases.update_material_request(pending.id, MaterialRequestUpdate(status="approved"), user, db)
+    assert order.status == "awaiting_parts"
+    assert list(await db.scalars(select(LaboratoryStatusHistory.new_status).where(
+        LaboratoryStatusHistory.work_order_id == order.id,
+    ).order_by(LaboratoryStatusHistory.id))) == ["awaiting_quote", "awaiting_parts"]
 
 
 async def test_team_of_four_and_warranty_queue(context):

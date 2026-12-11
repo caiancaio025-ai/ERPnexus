@@ -528,7 +528,10 @@ class LaboratoryScan(Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     secret_hash: Mapped[str] = mapped_column(String(64))
-    work_order_id: Mapped[int] = mapped_column(ForeignKey("laboratory_work_orders.id", ondelete="CASCADE"))
+    work_order_id: Mapped[int | None] = mapped_column(ForeignKey("laboratory_work_orders.id", ondelete="CASCADE"))
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("laboratory_customers.id", ondelete="CASCADE"))
+    document_fields: Mapped[dict | None] = mapped_column(JSON)
+    __table_args__ = (CheckConstraint("(work_order_id IS NULL) <> (customer_id IS NULL)", name="ck_scan_single_target"),)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     category: Mapped[str] = mapped_column(String(40))
     state: Mapped[str] = mapped_column(String(16))
