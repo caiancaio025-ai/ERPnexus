@@ -1,57 +1,70 @@
 import { useEffect, useRef, useState } from "react";
+import { apiClient } from "../../../shared/api/apiClient";
 
-type ScanDirectory = { name: string; getFileHandle(name: string): Promise<{getFile(): Promise<File>}> };
-type Picker = (options: {id: string; startIn: string}) => Promise<ScanDirectory>;
-let scanDirectory: ScanDirectory | undefined;
-
-async function readFile(dir: ScanDirectory, name: string) {
-  try { return await (await dir.getFileHandle(name)).getFile(); }
-  catch (e) { if (e instanceof DOMException && e.name === "NotFoundError") return null; throw e; }
+function workstationSite() {
+  const { origin, protocol, hostname, port } = window.location;
+  if (origin === "https://erp.universoeletronica.com") return "prod";
+  if (protocol === "http:" && (hostname === "127.0.0.1" || hostname === "localhost"))
+    return `${hostname === "localhost" ? "localhost" : "local"}-${port || "80"}`;
+  throw new Error("Abra o ERP pelo domínio da empresa ou pelo endereço do instalador local.");
 }
 
-export function ScannerCapture({ onScan, disabled }: { onScan: (file: File) => Promise<void>; disabled: boolean }) {
+export function ScannerCapture({ order, category, disabled, onComplete }: {
+  order: number; category: string; disabled: boolean; onComplete: () => Promise<void>;
+}) {
   const [message, setMessage] = useState("");
-  const [scanning, setScanning] = useState(false);
-  const session = useRef(0);
-  useEffect(() => () => { session.current++; }, []);
+  const [busy, setBusy] = useState(false);
+  const [launch, setLaunch] = useState("");
+  const job = useRef("");
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      if (job.current) void apiClient.delete(`/laboratory/scans/${job.current}`).catch(() => {});
+    };
+  }, []);
   async function capture() {
-    const run = ++session.current;
-    setMessage(""); setScanning(true);
+    setBusy(true); setMessage(""); setLaunch("");
     try {
-      const browser = window as Window & {showDirectoryPicker?: Picker};
-      if (!browser.showDirectoryPicker) throw new Error("Abra o ERP no Chrome ou Edge usando HTTPS ou localhost, ou use Adicionar arquivo.");
-      if (!scanDirectory) {
-        const dir = await browser.showDirectoryPicker({id: "erp-scanner", startIn: "pictures"});
-        if (dir.name !== "ERPnexus-Scanner") throw new Error("Selecione a pasta Imagens → ERPnexus-Scanner criada pelo instalador.");
-        scanDirectory = dir;
-        if (session.current === run) setMessage("Pasta vinculada. Clique em Digitalizar na impressora para iniciar.");
-        return;
+      const site = workstationSite();
+      const result = await apiClient.post<{id: string; token: string}>(`/laboratory/work-orders/${order}/scans?category=${category}`);
+      const statusUrl = `/laboratory/scans/${result.id}`;
+      if (!active.current) { await apiClient.delete(statusUrl); return; }
+      job.current = result.id;
+      const uri = `erpnexus-scan://direct/${site}/${result.id}/${result.token}`;
+      setLaunch(uri);
+      setMessage("Selecione o scanner no Windows e digitalize a página. O envio para esta OS é automático.");
+      window.location.assign(uri);
+      while (active.current && job.current === result.id) {
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        if (!active.current || job.current !== result.id) return;
+        const { state } = await apiClient.get<{state: string}>(statusUrl);
+        if (!active.current || job.current !== result.id) return;
+        if (state === "pending") continue;
+        if (state === "complete") { await onComplete(); setMessage("Página digitalizada e anexada à OS."); }
+        else setMessage("Digitalização encerrada. Inicie outra captura para tentar novamente.");
+        break;
       }
-      if (session.current !== run) return;
-      const id = crypto.randomUUID();
-      window.location.href = `erpnexus-scan://capture/${id}`;
-      setMessage("Autorize a abertura do scanner e digitalize uma página.");
-      const end = Date.now() + 180000;
-      while (Date.now() < end && session.current === run) {
-        const file = await readFile(scanDirectory, id + ".jpg");
-        if (session.current !== run) return;
-        if (file) {
-          await onScan(new File([file], "Digitalização-" + id + ".jpg", {type: "image/jpeg"}));
-          if (session.current === run) setMessage("");
-          return;
-        }
-        if (await readFile(scanDirectory, id + ".error")) throw new Error("Digitalização cancelada ou recusada pelo scanner.");
-        await new Promise(resolve => setTimeout(resolve, 800));
-      }
-      if (session.current === run) throw new Error("Tempo esgotado. Confira a instalação do scanner ou anexe a imagem salva na pasta.");
     } catch (e) {
-      if (e instanceof DOMException && e.name === "NotAllowedError") scanDirectory = undefined;
-      if (session.current === run) setMessage(e instanceof Error ? e.message : "Falha ao digitalizar.");
-    } finally { if (session.current === run) setScanning(false); }
+      if (active.current) setMessage(e instanceof Error ? e.message : "Falha na digitalização.");
+    } finally {
+      job.current = "";
+      if (active.current) { setLaunch(""); setBusy(false); }
+    }
   }
-  return <div><button type="button" disabled={disabled || scanning} onClick={() => void capture()}>Digitalizar na impressora</button>
-    {scanning && <button type="button" onClick={() => { session.current++; setScanning(false); setMessage("Captura interrompida."); }}>Cancelar captura</button>}
-    <small>Na primeira vez, execute INSTALAR_SCANNER.bat no computador da impressora e selecione a pasta Imagens → ERPnexus-Scanner.</small>
+  async function cancel() {
+    if (!job.current) return;
+    try {
+      const result = await apiClient.delete<{state: string}>(`/laboratory/scans/${job.current}`);
+      if (result.state === "complete") { await onComplete(); setMessage("Página anexada à OS."); }
+      else setMessage("Captura cancelada.");
+      job.current = "";
+    } catch (e) { setMessage(e instanceof Error ? e.message : "Falha ao cancelar."); }
+  }
+  return <div><button type="button" disabled={disabled || busy} onClick={() => void capture()}>Digitalizar na impressora</button>
+    {launch && <><a href={launch}>Abrir scanner do Windows</a> <button type="button" onClick={() => void cancel()}>Cancelar captura</button></>}
+    <small>Primeiro uso neste computador? <a download href="/ERPnexus-Scanner-Windows.zip">Baixar conector para Windows</a>. Extraia o ZIP e execute INSTALAR_SCANNER.bat.</small>
     {message && <p role="status">{message}</p>}
   </div>;
 }

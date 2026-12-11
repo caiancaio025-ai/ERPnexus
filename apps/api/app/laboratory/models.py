@@ -523,6 +523,18 @@ class LaboratoryQuotePhoto(Base):
     document: Mapped["LaboratoryDocument"] = relationship(lazy="joined")
 
 
+class LaboratoryScan(Base):
+    __tablename__ = "laboratory_scans"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    secret_hash: Mapped[str] = mapped_column(String(64))
+    work_order_id: Mapped[int] = mapped_column(ForeignKey("laboratory_work_orders.id", ondelete="CASCADE"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    category: Mapped[str] = mapped_column(String(40))
+    state: Mapped[str] = mapped_column(String(16))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class LaboratoryDocument(Base):
     __tablename__ = "laboratory_documents"
 

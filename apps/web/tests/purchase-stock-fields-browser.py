@@ -101,7 +101,7 @@ def main():
             auth = decode(context.request.post(base+'/api/auth/login', data={'identifier': username, 'password': password}))
             assert auth['name']
 
-            assert decode(context.request.get(base+'/api/health/version'))['revision'] == 'v49-20261211-analise-documentos'
+            assert decode(context.request.get(base+'/api/health/version'))['revision'] == 'v49-20261211-scanner-direto'
             category = decode(context.request.post(base+'/api/inventory/categories', data={'code':'teste_recebimento','name':'Ventiladores de teste'}))
             subtype = decode(context.request.post(base+'/api/inventory/subtypes', data={'category':category['code'],'code':'axial_teste','name':'Axial de teste'}))
             fmt = decode(context.request.post(base+'/api/inventory/formats', data={'category':category['code'],'code':'120mm_teste','name':'120 mm teste'}))

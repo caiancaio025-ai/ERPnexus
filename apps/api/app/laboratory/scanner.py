@@ -1,0 +1,102 @@
+"""Autorizações temporárias para o scanner do computador do operador."""
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from secrets import compare_digest, token_urlsafe
+from typing import Annotated, Literal
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.access import user_has_module
+from app.auth.dependencies import require_module
+from app.auth.models import User
+from app.core.db import get_db
+from app.laboratory.models import LaboratoryScan
+from app.laboratory.router import _work_order_or_404, upload_document
+
+router = APIRouter(prefix="/laboratory")
+Db = Annotated[AsyncSession, Depends(get_db)]
+Operator = Annotated[User, Depends(require_module("laboratorio"))]
+Auth = Annotated[str, Header(alias="Authorization")]
+Category = Literal["nf_entrada", "nf_saida", "nfse", "canhoto"]
+
+
+@router.post("/work-orders/{order_id}/scans")
+async def start_scan(order_id: int, category: Category, db: Db, user: Operator):
+    order = await _work_order_or_404(db, order_id)
+    if order.is_inactive:
+        raise HTTPException(409, "A OS está inativa.")
+    now = datetime.now(UTC)
+    await db.execute(delete(LaboratoryScan).where(LaboratoryScan.expires_at < now - timedelta(hours=1)))
+    token = token_urlsafe(32)
+    job = LaboratoryScan(id=uuid4().hex, secret_hash=sha256(token.encode()).hexdigest(),
+                         work_order_id=order.id, category=category, user_id=user.id,
+                         state="pending", expires_at=now + timedelta(minutes=5))
+    db.add(job)
+    await db.commit()
+    return {"id": job.id, "token": token}
+
+
+async def scan_job(db, job_id, *, lock=False):
+    query = select(LaboratoryScan).where(LaboratoryScan.id == job_id)
+    job = await db.scalar(query.with_for_update() if lock else query)
+    if not job or job.expires_at < datetime.now(UTC):
+        raise HTTPException(410, "Captura expirada. Inicie outra digitalização.")
+    return job
+
+
+@router.get("/scans/{job_id}")
+async def scan_status(job_id: str, db: Db, user: Operator):
+    job = await scan_job(db, job_id)
+    if job.user_id != user.id:
+        raise HTTPException(404)
+    return {"state": job.state}
+
+
+@router.delete("/scans/{job_id}")
+async def cancel_scan(job_id: str, db: Db, user: Operator):
+    job = await scan_job(db, job_id, lock=True)
+    if job.user_id != user.id:
+        raise HTTPException(404)
+    if job.state == "pending":
+        job.state = "cancelled"
+        await db.commit()
+    return {"state": job.state}
+
+
+async def authorized_capture(db, job_id, authorization):
+    job = await scan_job(db, job_id, lock=True)
+    scheme, _, value = authorization.partition(" ")
+    if scheme != "Bearer" or not compare_digest(sha256(value.encode()).hexdigest(), job.secret_hash):
+        raise HTTPException(403)
+    return job
+
+
+@router.post("/scans/{job_id}/failed")
+async def failed_scan(job_id: str, db: Db, authorization: Auth):
+    job = await authorized_capture(db, job_id, authorization)
+    if job.state == "pending":
+        job.state = "failed"
+        await db.commit()
+    return {"state": job.state}
+
+
+@router.post("/scans/{job_id}/image")
+async def receive_scan(job_id: str, db: Db, authorization: Auth, file: Annotated[UploadFile, File()]):
+    job = await authorized_capture(db, job_id, authorization)
+    if job.state == "complete":
+        return {"state": "complete"}
+    if job.state != "pending":
+        raise HTTPException(409, "Captura encerrada.")
+    user = await db.get(User, job.user_id)
+    if not user or not user.is_active or not user_has_module(user.role, user.modules, "laboratorio"):
+        raise HTTPException(403)
+    order = await _work_order_or_404(db, job.work_order_id, for_update=True)
+    if order.is_inactive:
+        raise HTTPException(409, "A OS está inativa.")
+    job.state = "complete"
+    # O anexo e o encerramento da captura são gravados no mesmo commit.
+    await upload_document(order.id, file, job.category, user, db)
+    return {"state": "complete"}

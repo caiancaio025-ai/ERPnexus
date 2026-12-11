@@ -84,7 +84,7 @@ export function EquipmentDocumentsPanel({ workOrderId, fiscal = false }: { workO
           <input disabled={busy} type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf"
             onChange={(event) => { void upload(Array.from(event.target.files ?? [])); event.currentTarget.value = ""; }} />
         </label>
-        {fiscal ? <ScannerCapture key={category} disabled={busy} onScan={file => upload([file])} /> : <button type="button" className={`equipment-documents__upload ${busy ? "disabled" : ""}`} disabled={busy} onClick={() => setShowCamera(true)}>
+        {fiscal ? <ScannerCapture key={category} disabled={busy} order={workOrderId} category={category} onComplete={load} /> : <button type="button" className={`equipment-documents__upload ${busy ? "disabled" : ""}`} disabled={busy} onClick={() => setShowCamera(true)}>
           <Camera size={17} />
           <span>Tirar foto</span>
         </button>}
