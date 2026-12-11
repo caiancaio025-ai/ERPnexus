@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Numeric, String, Text, func
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.models import Base
@@ -47,3 +47,23 @@ class PushSubscription(Base):
     auth: Mapped[str] = mapped_column(String(100), nullable=False)
     device_label: Mapped[str | None] = mapped_column(String(100), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TelegramConfig(Base):
+    __tablename__ = "notification_telegram_config"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    routes: Mapped[dict] = mapped_column(JSON)
+    encrypted_token: Mapped[str | None] = mapped_column(Text)
+    resume_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_sent: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(180))
+
+
+class TelegramDelivery(Base):
+    __tablename__ = "notification_telegram_queue"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    module: Mapped[str] = mapped_column(String(40))
+    route: Mapped[str] = mapped_column(String(160))
+    message: Mapped[str] = mapped_column(String(300))
+    attempts: Mapped[int] = mapped_column(default=0, server_default="0")
+    next_try: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)

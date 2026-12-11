@@ -64,8 +64,12 @@ from app.customers.service import (
     list_customer_work_orders_page,
     list_customers_page,
 )
+from app.laboratory.schemas import OS_DOCUMENT_CATEGORIES
+from app.laboratory.router import laboratory_document_response
 from app.laboratory.models import (
     LaboratoryCustomer,
+    LaboratoryDocument,
+    LaboratoryWorkOrder,
 )
 
 router = APIRouter(
@@ -281,6 +285,29 @@ async def get_customer_notes_page(
         db, customer_id=customer_id, page=page, page_size=page_size
     )
     return CustomerNotePage(items=result.items, page=result.page, page_size=result.page_size, total=result.total, pages=result.pages)
+
+
+def customer_order_documents(customer_id):
+    return (select(LaboratoryDocument, LaboratoryWorkOrder.number)
+            .join(LaboratoryWorkOrder, LaboratoryWorkOrder.id == LaboratoryDocument.work_order_id)
+            .where(LaboratoryWorkOrder.customer_id == customer_id,
+                   LaboratoryDocument.category.in_(OS_DOCUMENT_CATEGORIES)))
+
+
+@router.get("/{customer_id}/order-documents")
+async def get_order_documents(customer_id: int, db: DbSession, _: CurrentUser, page: PageFilter = 1):
+    query = customer_order_documents(customer_id).order_by(LaboratoryDocument.id.desc())
+    rows = (await db.execute(query.offset((page - 1) * 50).limit(51))).all()
+    return {"items": [{"id": doc.id, "name": doc.original_name, "category": doc.category,
+                       "number": number} for doc, number in rows[:50]], "more": len(rows) > 50}
+
+
+@router.get("/{customer_id}/order-documents/{document_id}")
+async def view_order_document(customer_id: int, document_id: int, db: DbSession, _: CurrentUser):
+    doc = await db.scalar(customer_order_documents(customer_id).where(LaboratoryDocument.id == document_id))
+    if not doc:
+        raise HTTPException(404, "Documento não encontrado para este cliente.")
+    return laboratory_document_response(doc)
 
 
 @router.get("/{customer_id}/documents/page", response_model=CustomerDocumentPage)

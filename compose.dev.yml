@@ -32,6 +32,7 @@ services:
       ALLOWED_HOSTS: localhost,127.0.0.1,api,gateway,testserver
       CORS_ORIGINS: http://localhost:5283,http://127.0.0.1:5283,http://localhost:5284,http://127.0.0.1:5284
       STORAGE_ROOT: /app/storage
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
       SMTP_HOST: "${SMTP_HOST:-}"
       SMTP_PORT: "${SMTP_PORT:-587}"
       SMTP_SECURITY: "${SMTP_SECURITY:-starttls}"

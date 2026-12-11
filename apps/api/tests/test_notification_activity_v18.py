@@ -48,6 +48,9 @@ async def test_actor_included_and_finance_excluded_from_admin_technicians():
         def __init__(self):
             self.added = []
 
+        async def get(self, model, key):
+            return None
+
         async def scalars(self, stmt):
             return FakeResult()
 

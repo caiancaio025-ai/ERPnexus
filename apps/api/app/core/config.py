@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -45,6 +46,8 @@ class Settings(BaseSettings):
     storage_root: str = "/app/storage"
     tracking_base_url: str = "http://localhost:8000/e"
     gemini_api_key: str | None = None
+
+    telegram_bot_token: SecretStr | None = None
 
     smtp_host: str = ""
     smtp_port: int = 587

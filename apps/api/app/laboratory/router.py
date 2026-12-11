@@ -62,6 +62,7 @@ from app.laboratory.schemas import (
     CompanyMasterUpdate,
     CustomerInput,
     CustomerOutput,
+    ConfirmAnalysisInput,
     DocumentCategory,
     DocumentOutput,
     LaboratoryStatus,
@@ -2791,6 +2792,38 @@ async def quote_pdf_endpoint(
     return Response(pdf_bytes, media_type="application/pdf", headers=headers)
 
 
+def analysis_result(order):
+    return {
+        "description": order.analysis_description,
+        "suggested_part_value": order.suggested_part_value,
+        "confirmed_at": order.analysis_confirmed_at,
+        "confirmed_by": order.analysis_confirmed_by,
+    }
+
+
+@router.get("/work-orders/{work_order_id}/analysis")
+async def read_analysis(work_order_id: int, _: User = CURRENT_USER_DEP, db: AsyncSession = DB_DEP):
+    return analysis_result(await _work_order_or_404(db, work_order_id))
+
+
+@router.put("/work-orders/{work_order_id}/analysis")
+async def confirm_analysis(work_order_id: int, payload: ConfirmAnalysisInput,
+                           user: User = CURRENT_USER_DEP, db: AsyncSession = DB_DEP):
+    order = await _work_order_or_404(db, work_order_id, for_update=True)
+    if order.is_inactive:
+        raise HTTPException(409, "Esta OS está inativa.")
+    if order.analysis_confirmed_at != payload.previous_confirmation:
+        raise HTTPException(409, "A análise foi atualizada por outra pessoa. Reabra a aba para conferir.")
+    order.analysis_description = payload.description
+    order.suggested_part_value = payload.suggested_part_value
+    order.analysis_confirmed_at = datetime.now(UTC)
+    order.analysis_confirmed_by = user.name
+    db.add(LaboratoryAuditEvent(work_order_id=order.id, user_id=user.id,
+                                action="analysis_confirmed", description="Análise técnica confirmada."))
+    await db.commit()
+    return analysis_result(order)
+
+
 # -------------------------------------------------------------- documents --
 
 
@@ -2874,6 +2907,10 @@ async def preview_document(
     document = await db.get(LaboratoryDocument, document_id)
     if not document:
         raise HTTPException(status_code=404, detail="Documento não encontrado.")
+    return laboratory_document_response(document)
+
+
+def laboratory_document_response(document):
     try:
         path = resolve_laboratory_storage_path(UPLOAD_ROOT, document.storage_path)
     except ValueError as exc:

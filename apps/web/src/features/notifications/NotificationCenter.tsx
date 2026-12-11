@@ -9,6 +9,7 @@ import { SenticoHeaderActions } from "../../shared/ui/SenticoHeaderActions";
 import type { AuthUser } from "../auth/AuthCard";
 import type { NotificationItem } from "../dashboard/types";
 import { formatarNumeroOS, textoEmPortugues } from "../../shared/i18n/portugues";
+import { TelegramSettings } from "./TelegramSettings";
 import "./notification-center.css";
 
 type Props = { user: AuthUser; onLogout: () => void };
@@ -86,6 +87,8 @@ function buildUrl(filters: Filters, page: number) {
 
 export function NotificationCenter({ user, onLogout }: Props) {
   const navigate = useNavigate();
+  const [telegramOpen, setTelegramOpen] = useState(false);
+  const manageTelegram = ["gestao", "super_admin"].includes(user.role);
   const [draft, setDraft] = useState<Filters>(initialFilters);
   const [filters, setFilters] = useState<Filters>(initialFilters);
   const [page, setPage] = useState(1);
@@ -166,8 +169,9 @@ export function NotificationCenter({ user, onLogout }: Props) {
       <div className="sentico-notifications__topline"><button type="button" onClick={() => navigate("/painel")}><ArrowLeft size={16}/> Painel inicial</button><span>ATIVIDADES DO SISTEMA</span></div>
       <header className="sentico-notifications__heading sentico-page-header">
         <div className="sentico-notifications__intro sentico-page-heading"><h1>Central de notificações</h1><p>Histórico das movimentações, com responsável, ordem de serviço e equipamento. Exibimos somente o que seu perfil permite acompanhar.</p></div>
-        <div className="sentico-notifications__header-actions sentico-header-tools"><button type="button" onClick={refresh} disabled={loading}><RefreshCw size={16} /> Atualizar</button>{history.unread_count > 0 && <button type="button" onClick={() => void markAllRead()}><CheckCheck size={16} /> Marcar todas como lidas</button>}<SenticoHeaderActions user={user} onLogout={onLogout} /></div>
+        <div className="sentico-notifications__header-actions sentico-header-tools">{manageTelegram && <button type="button" aria-expanded={telegramOpen} onClick={() => setTelegramOpen(!telegramOpen)}>Telegram</button>}<button type="button" onClick={refresh} disabled={loading}><RefreshCw size={16} /> Atualizar</button>{history.unread_count > 0 && <button type="button" onClick={() => void markAllRead()}><CheckCheck size={16} /> Marcar todas como lidas</button>}<SenticoHeaderActions user={user} onLogout={onLogout} /></div>
       </header>
+      {manageTelegram && telegramOpen && <TelegramSettings sectors={moduleOptions}/>}
       <div className="sentico-notifications__overview" aria-label="Resumo das notificações">
         <div className="sentico-notifications__overview-main"><span className="sentico-notifications__overview-icon"><Activity size={21}/></span><div><span>Atividades encontradas</span><strong>{history.total}</strong></div></div>
         <button type="button" className={filters.unread_only ? "is-selected" : ""} aria-pressed={filters.unread_only} onClick={alternarNaoLidas}><span>Não lidas</span><strong>{history.unread_count}</strong><small>{filters.unread_only ? "Exibindo pendentes" : "Ver pendentes"}</small></button>

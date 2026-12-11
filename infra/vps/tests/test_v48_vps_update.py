@@ -31,7 +31,7 @@ NEW_WEB = "sha256:" + "d" * 64
 PG_IMAGE = "sha256:" + "e" * 64
 OLD_TAG = "v47-fixture"
 BASE_REVISION = "20261123_02"
-TARGET_REVISION = "20261210_03"
+TARGET_REVISION = "20261211_03"
 
 
 class UpdaterSandbox:
@@ -436,7 +436,7 @@ def test_already_migrated_database_is_verified_without_reapplying_migration(upda
     updater.assert_data_untouched(revision=TARGET_REVISION)
 
 
-@pytest.mark.parametrize("previous_revision", ["20261126_01", "20261126_02", "20261126_03", "20261126_04", "20261209_01", "20261209_02", "20261209_03", "20261210_01", "20261210_02"])
+@pytest.mark.parametrize("previous_revision", ["20261126_01", "20261126_02", "20261126_03", "20261126_04", "20261209_01", "20261209_02", "20261209_03", "20261210_01", "20261210_02", "20261210_03", "20261211_01", "20261211_02"])
 def test_previous_v48_releases_upgrade_preserving_existing_volumes(updater: UpdaterSandbox, previous_revision):
     state = updater.state
     state["revision"] = previous_revision

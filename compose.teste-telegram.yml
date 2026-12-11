@@ -1,0 +1,9 @@
+services:
+  api:
+    networks:
+      - teste_local
+      - saida_telegram
+
+networks:
+  saida_telegram:
+    driver: bridge

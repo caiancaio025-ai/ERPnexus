@@ -1,3 +1,6 @@
+import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -21,7 +24,23 @@ from app.notifications.router import router as notifications_router
 from app.purchasing.router import router as purchasing_router
 from app.tracking.router import router as tracking_router
 
+from app.notifications.telegram_delivery import delivery_loop
+from app.notifications.telegram_router import router as telegram_router
+
+
+@asynccontextmanager
+async def lifespan(app):
+    stop = asyncio.Event()
+    task = asyncio.create_task(delivery_loop(stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        await task
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="NEXUS API",
     version="0.3.0",
     docs_url="/docs" if settings.app_env != "production" else None,
@@ -54,4 +73,5 @@ app.include_router(tracking_router, tags=["tracking"])
 app.include_router(laboratory_router, tags=["laboratory"])
 app.include_router(laboratory_grouped_quote_router, tags=["laboratory"])
 app.include_router(inventory_router, tags=["inventory"])
+app.include_router(telegram_router, tags=["notifications"])
 app.include_router(notifications_router, tags=["notifications"])

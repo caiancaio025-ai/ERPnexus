@@ -1,3 +1,4 @@
+import { CustomerOrderDocuments } from "../laboratory/components/OrderDocumentList";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -418,6 +419,7 @@ function Documents({ customer }: { customer: CustomerDetail }) {
   }
 
   return <div className="customer-panel">
+    <CustomerOrderDocuments key={customer.id} customer={customer.id} />
     <SectionTitle icon={Paperclip} title="Documentos" subtitle="Arquivos comerciais, fiscais e operacionais vinculados ao cliente." />
     <div className="document-upload expanded"><label><span>Categoria</span><select value={category} onChange={(e) => setCategory(e.target.value)}><option value="nfe">NF-e</option><option value="nfse">NFS-e</option><option value="nfd">NFD</option><option value="quote">Orçamento</option><option value="purchase_order">Pedido de compra</option><option value="contract">Contrato</option><option value="other">Outros</option></select></label><Field label="Número / referência" value={reference} onChange={setReference}/><Field label="Emissão" type="date" value={issue} onChange={setIssue}/><Field label="Validade" type="date" value={expiration} onChange={setExpiration}/><label className="document-file"><span>Arquivo</span><input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)}/></label><Field label="Observação" value={notes} onChange={setNotes}/><button className="customers-primary" onClick={() => void upload()} disabled={!file}><Upload size={16}/>Anexar</button></div>
     <section className="customer-document-search" aria-label="Pesquisar documentos do cliente">

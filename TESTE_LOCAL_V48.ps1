@@ -2,6 +2,7 @@
 param(
     [ValidateSet('Iniciar','Parar')][string]$Acao = 'Iniciar',
     [int]$Porta = 0,
+    [switch]$ComTelegram,
     [switch]$NaoAbrir
 )
 $ErrorActionPreference = 'Stop'
@@ -72,7 +73,7 @@ function SalvarTextoAtomico([string]$Caminho, [string]$Conteudo) {
     $temporario = "$Caminho.$([Guid]::NewGuid().ToString('N')).tmp"
     try {
         [IO.File]::WriteAllText($temporario, $Conteudo, (New-Object Text.UTF8Encoding($false)))
-        if (Test-Path -LiteralPath $Caminho) { [IO.File]::Replace($temporario, $Caminho, $null) }
+        if (Test-Path -LiteralPath $Caminho) { [IO.File]::Replace($temporario, $Caminho, [System.Management.Automation.Language.NullString]::Value) }
         else { [IO.File]::Move($temporario, $Caminho) }
     } finally {
         if (Test-Path -LiteralPath $temporario) { Remove-Item -LiteralPath $temporario -Force }
@@ -230,6 +231,7 @@ try {
             [Environment]::SetEnvironmentVariable($chave, $valores[$chave], 'Process')
         }
         $BaseCompose = @('compose','--project-directory',$PSScriptRoot,'-p',$ProjetoTeste,'--env-file',$ArquivoAmbiente,'-f',$ArquivoCompose)
+        if ($ComTelegram) { $BaseCompose += @('-f', (Join-Path $PSScriptRoot 'compose.teste-telegram.yml')) }
         ConferirCompose $BaseCompose
         Write-Host 'Construindo API e interface do ZIP. A primeira execucao precisa baixar dependencias; aguarde.' -ForegroundColor Cyan
         DockerExecutar ($BaseCompose + @('build','api','web'))

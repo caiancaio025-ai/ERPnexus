@@ -8,7 +8,22 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 CompanyCode = str
 LaboratoryPriority = Literal["low", "normal", "high", "urgent"]
 LaboratoryStatus = str
-DocumentCategory = Literal["entrada", "analise", "reparo", "testes", "saida", "pintura", "general"]
+DocumentCategory = Literal["entrada", "analise", "reparo", "testes", "saida", "pintura", "general", "nf_entrada", "nf_saida", "nfse", "canhoto"]
+OS_DOCUMENT_CATEGORIES = ("nf_entrada", "nf_saida", "nfse", "canhoto")
+
+
+class ConfirmAnalysisInput(BaseModel):
+    description: str = Field(min_length=1, max_length=10000)
+    suggested_part_value: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
+    previous_confirmation: datetime | None = None
+
+    @field_validator("description")
+    @classmethod
+    def require_description(cls, value):
+        if not value.strip():
+            raise ValueError("Informe a descrição da análise.")
+        return value.strip()
+
 WorkflowOptionKind = Literal["status", "substatus"]
 
 

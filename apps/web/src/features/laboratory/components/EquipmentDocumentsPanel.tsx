@@ -4,19 +4,22 @@ import { Camera, ExternalLink, FileText, Image, Trash2, UploadCloud } from "luci
 import { apiClient } from "../../../shared/api/apiClient";
 import { CameraCapture } from "./CameraCapture";
 import "./equipmentDocuments.css";
+import { documentTypes } from "./OrderDocumentList";
+import { ScannerCapture } from "./ScannerCapture";
 
 type LaboratoryDocument = {
   id: number;
   work_order_id: number;
-  category: "entrada" | "analise" | "reparo" | "testes" | "saida" | "pintura" | "general";
+  category: string;
   original_name: string;
   mime_type: string;
   size_bytes: number;
   created_at: string;
 };
 
-export function EquipmentDocumentsPanel({ workOrderId }: { workOrderId: number }) {
+export function EquipmentDocumentsPanel({ workOrderId, fiscal = false }: { workOrderId: number; fiscal?: boolean }) {
   const [documents, setDocuments] = useState<LaboratoryDocument[]>([]);
+  const [category, setCategory] = useState("nf_entrada");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [showCamera, setShowCamera] = useState(false);
@@ -25,13 +28,13 @@ export function EquipmentDocumentsPanel({ workOrderId }: { workOrderId: number }
     setError("");
     try {
       const rows = await apiClient.get<LaboratoryDocument[]>(`/laboratory/work-orders/${workOrderId}/documents`);
-      setDocuments(rows.filter((document) => document.category !== "pintura"));
+      setDocuments(rows.filter((document) => document.category !== "pintura" && Boolean(documentTypes[document.category]) === fiscal));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Falha ao carregar fotos e anexos.");
     }
   }
 
-  useEffect(() => { void load(); }, [workOrderId]);
+  useEffect(() => { void load(); }, [workOrderId, fiscal]);
 
   async function upload(files: FileList | File[] | null) {
     if (!files?.length) return;
@@ -40,7 +43,7 @@ export function EquipmentDocumentsPanel({ workOrderId }: { workOrderId: number }
       for (const file of Array.from(files)) {
         const body = new FormData();
         body.append("file", file);
-        await apiClient.post(`/laboratory/work-orders/${workOrderId}/documents?category=entrada`, body);
+        await apiClient.post(`/laboratory/work-orders/${workOrderId}/documents?category=${fiscal ? category : "entrada"}`, body);
       }
       await load();
     } catch (reason) {
@@ -68,20 +71,23 @@ export function EquipmentDocumentsPanel({ workOrderId }: { workOrderId: number }
   return <section className="equipment-documents">
     <header className="equipment-documents__header">
       <div>
-        <h3><Image size={20} /> Fotos do equipamento</h3>
-        <p>Fotos e documentos vinculados somente a esta O.S.</p>
+        <h3>{fiscal ? <><FileText size={20} /> Documentos da OS</> : <><Image size={20} /> Fotos do equipamento</>}</h3>
+        <p>{fiscal ? "Os arquivos também aparecem em Documentos no cadastro do cliente vinculado à OS." : "Fotos e anexos do equipamento."}</p>
       </div>
       <div className="equipment-documents__actions">
+        {fiscal && <label>Tipo de documento<select disabled={busy} value={category} onChange={e => setCategory(e.target.value)}>
+          {Object.entries(documentTypes).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+        </select></label>}
         <label className={`equipment-documents__upload ${busy ? "disabled" : ""}`}>
           <UploadCloud size={17} />
           <span>{busy ? "Enviando..." : "Adicionar arquivo"}</span>
           <input disabled={busy} type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf"
-            onChange={(event) => { void upload(event.target.files); event.currentTarget.value = ""; }} />
+            onChange={(event) => { void upload(Array.from(event.target.files ?? [])); event.currentTarget.value = ""; }} />
         </label>
-        <button type="button" className={`equipment-documents__upload ${busy ? "disabled" : ""}`} disabled={busy} onClick={() => setShowCamera(true)}>
+        {fiscal ? <ScannerCapture key={category} disabled={busy} onScan={file => upload([file])} /> : <button type="button" className={`equipment-documents__upload ${busy ? "disabled" : ""}`} disabled={busy} onClick={() => setShowCamera(true)}>
           <Camera size={17} />
           <span>Tirar foto</span>
-        </button>
+        </button>}
       </div>
     </header>
 
@@ -103,6 +109,7 @@ export function EquipmentDocumentsPanel({ workOrderId }: { workOrderId: number }
               : <div className="equipment-document-card__pdf"><FileText size={38} /><strong>PDF</strong></div>}
           </a>
           <div className="equipment-document-card__meta">
+            {fiscal && <small>{documentTypes[document.category]}</small>}
             <strong title={document.original_name}>{document.original_name}</strong>
             <span>{formatBytes(document.size_bytes)} · {new Date(document.created_at).toLocaleString("pt-BR")}</span>
           </div>
