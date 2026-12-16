@@ -3,6 +3,8 @@ export type CustomerListItem = {
   company_code: string;
   document: string | null;
   legal_name: string;
+  serasa_color?: string | null;
+  serasa_checked_on?: string | null;
   quote_payment_terms?: string | null; trade_name: string | null;
   phone: string | null;
   email: string | null;

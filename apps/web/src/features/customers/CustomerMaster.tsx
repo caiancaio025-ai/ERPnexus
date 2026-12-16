@@ -54,6 +54,8 @@ type CompanyCode = "universo_eletronica" | "universo_automacao" | "solucoes_elet
 
 type CustomerForm = {
   legal_name: string;
+  serasa_color: string;
+  serasa_checked_on: string;
   quote_payment_terms: string;
   trade_name: string;
   document: string;
@@ -74,10 +76,24 @@ type CustomerForm = {
 };
 
 const EMPTY_FORM: CustomerForm = {
-  legal_name: "", quote_payment_terms: "", trade_name: "", document: "", state_registration: "", municipal_registration: "",
+  legal_name: "", serasa_color: "", serasa_checked_on: "", quote_payment_terms: "", trade_name: "", document: "", state_registration: "", municipal_registration: "",
   phone: "", whatsapp: "", email: "", website: "", postal_code: "", address: "", address_number: "",
   complement: "", district: "", city: "", state: "", notes: "",
 };
+
+const serasaColors = [
+  {code: "blue", label: "Azul", color: "#3186ef"},
+  {code: "green", label: "Verde", color: "#20b474"},
+  {code: "yellow", label: "Amarelo", color: "#f2bd27"},
+  {code: "red", label: "Vermelho", color: "#e84d56"},
+];
+
+function SerasaDot({ value, date }: { value?: string | null; date?: string | null }) {
+  const choice = serasaColors.find(item => item.code === value);
+  const label = "Serasa · " + (choice?.label ?? "Sem consulta") + (date ? " · " + dateBR(date) : "");
+  return <span role="img" title={label} aria-label={label} style={{display:"inline-block", width:12, height:12,
+    marginRight:6, borderRadius:"50%", background:choice?.color ?? "#8995a3", boxShadow:"0 0 0 1px #8393a666"}}/>;
+}
 
 const STATUS_LABELS: Record<string, string> = {
   received: "Recebido", in_analysis: "Analisado", awaiting_quote_approval: "Aguardando aprovação", approved: "Aprovado",
@@ -205,7 +221,7 @@ export function CustomerMaster({ user, onLogout }: CustomerMasterProps) {
               {customers.map((item) => (
                 <button key={item.id} className={customer?.id === item.id ? "active" : ""} onClick={() => void openCustomer(item.id)}>
                   <span className="customer-avatar">{initials(item.trade_name || item.legal_name)}</span>
-                  <span className="customer-list-copy"><strong>{item.trade_name || item.legal_name}</strong><small>{item.document || "Sem CNPJ/CPF"}</small><small><MapPin size={11} />{[item.city, item.state].filter(Boolean).join(" / ") || "Localidade não informada"}</small></span>
+                  <span className="customer-list-copy"><strong><SerasaDot value={item.serasa_color} date={item.serasa_checked_on}/>{item.trade_name || item.legal_name}</strong><small>{item.document || "Sem CNPJ/CPF"}</small><small><MapPin size={11} />{[item.city, item.state].filter(Boolean).join(" / ") || "Localidade não informada"}</small></span>
                   <ChevronRight className="customer-list-chevron" size={16} />
                 </button>
               ))}
@@ -222,7 +238,7 @@ export function CustomerMaster({ user, onLogout }: CustomerMasterProps) {
             {!customer && !creating && <div className="customer-empty"><Building2 size={42} /><h2>Selecione um cliente</h2><p>Abra um cadastro existente ou crie um novo cliente.</p><button className="customers-primary" onClick={startNew}><Plus size={16} />Novo cliente</button></div>}
             {(customer || creating) && <>
               <header className="customer-detail-header">
-                <div className="customer-identity"><span>{creating ? "NOVO CADASTRO" : customer?.document || "CLIENTE"}</span><h2>{form.trade_name || form.legal_name || "Novo cliente"}</h2>{customer && <p>{[customer.city, customer.state].filter(Boolean).join(" / ") || "Localidade não informada"}</p>}</div>
+                <div className="customer-identity"><span>{creating ? "NOVO CADASTRO" : customer?.document || "CLIENTE"}</span><h2><SerasaDot value={form.serasa_color} date={form.serasa_checked_on}/>{form.trade_name || form.legal_name || "Novo cliente"}</h2>{customer && <p>{[customer.city, customer.state].filter(Boolean).join(" / ") || "Localidade não informada"}</p>}</div>
                 {customer && <div className="customer-kpis"><span><b>{customer.equipment_count}</b><small>Equipamentos</small></span><span><b>{customer.work_orders_count}</b><small>OS</small></span><span><b>{customer.quotes_count}</b><small>Orçamentos</small></span></div>}
               </header>
               <nav className="customer-tabs">
@@ -283,6 +299,18 @@ function CustomerData({ form, setForm, onSubmit, loading }: { form: CustomerForm
       <small>Informe os prazos fixos, selecione “Somente à vista” ou deixe em branco para definir em cada orçamento.</small>
     </label>
     <SectionTitle icon={Mail} title="Contato corporativo" subtitle="Canais gerais da empresa." />
+    <fieldset style={{border:"1px solid #708aa555",borderRadius:10,padding:14}}>
+      <legend>Situação no Serasa</legend>
+      <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:12}}>
+        {serasaColors.map(item => <button type="button" key={item.code} aria-pressed={form.serasa_color === item.code}
+          style={{padding:"9px 12px",borderRadius:8,border:form.serasa_color === item.code ? "2px solid "+item.color : "2px solid #8095a633",background:"transparent",color:"inherit",cursor:"pointer"}}
+          onClick={() => setForm({...form,serasa_color:item.code,serasa_checked_on:new Date().toLocaleDateString("sv-SE")})}>
+          <SerasaDot value={item.code}/>{item.label}</button>)}
+        <label>Data da consulta<input type="date" disabled={!form.serasa_color} required={!!form.serasa_color}
+          value={form.serasa_checked_on} onChange={e => set("serasa_checked_on")(e.target.value)} /></label>
+        {form.serasa_color && <button type="button" onClick={() => setForm({...form,serasa_color:"",serasa_checked_on:""})}>Limpar</button>}
+      </div>
+    </fieldset>
     <div className="customer-grid three"><Field label="Telefone" value={form.phone} onChange={set("phone")} /><Field label="WhatsApp" value={form.whatsapp} onChange={set("whatsapp")} /><Field label="E-mail" type="email" value={form.email} onChange={set("email")} /></div>
     <Field label="Website" value={form.website} onChange={set("website")} />
     <SectionTitle icon={MapPin} title="Endereço" subtitle="Localização para coleta, entrega e faturamento." />

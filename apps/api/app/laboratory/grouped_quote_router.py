@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import ValidationError
 from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, noload
+from sqlalchemy.orm import joinedload, noload, selectinload
 
 from app.auth.dependencies import require_module
 from app.auth.models import User
@@ -28,6 +28,7 @@ from app.laboratory.models import (
     LaboratoryCustomer, LaboratoryGroupedQuote, LaboratoryGroupedQuoteItem,
     LaboratoryGroupedQuoteWorkOrder, LaboratoryQuoteGroup, LaboratoryWorkOrder,
 )
+from app.laboratory.workflow_stages import quote_issued
 from app.laboratory.router import (
     _company_snapshot_payload, _require_quote_permission,
 )
@@ -40,7 +41,7 @@ DATABASE = Depends(get_db)
 
 async def _orders(db: AsyncSession, ids: list[int], *, lock: bool = False):
     query = (select(LaboratoryWorkOrder).where(LaboratoryWorkOrder.id.in_(ids))
-             .options(noload("*"), joinedload(LaboratoryWorkOrder.equipment))
+             .options(noload("*"), joinedload(LaboratoryWorkOrder.equipment), selectinload(LaboratoryWorkOrder.substatuses))
              .order_by(LaboratoryWorkOrder.id).execution_options(populate_existing=True))
     if lock:
         # A mesma ordem do faturamento em lote evita locks inversos entre OS.
@@ -353,6 +354,7 @@ async def emit_grouped_quote(quote_id: int, payload: GroupedQuoteEmit, user: Use
     quote.document_snapshot, quote.pdf_content, quote.pdf_sha256 = snapshot, content, hashlib.sha256(content).hexdigest()
     for member in quote.work_orders:
         order = orders[member.work_order_id]
+        quote_issued(db, order, user.id)
         order.quoted_value = member.total
         order.version += 1
         await work_order_activity(db, actor=user, work_order=order, module="orcamentos", action="grouped_quote_issued",

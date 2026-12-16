@@ -475,7 +475,9 @@ async def _mark_work_order_invoiced(
     if previous != "invoiced" or slot or increment_version:
         work_order.version += 1
     if previous != "invoiced":
+        from app.laboratory.workflow_stages import stage_flags
         work_order.status = "invoiced"
+        await stage_flags(db, work_order, user_id)
         work_order.invoiced_at = datetime.now(UTC)
         db.add(LaboratoryStatusHistory(
             work_order_id=work_order.id,

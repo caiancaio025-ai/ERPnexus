@@ -46,6 +46,7 @@ from app.laboratory.models import (
     LaboratoryWorkOrder,
     LaboratoryWorkOrderSubstatus,
 )
+from app.laboratory.workflow_stages import FLAGS, quote_issued, replace_flags, stage_flags
 from app.laboratory.delivery_label import DELIVERY_STATUSES, delivery_invoices, delivery_label_pdf
 from app.laboratory.quote_pdf import label_pdf, quote_pdf
 from app.laboratory.quote_photos import _sync_quote_photos
@@ -1841,8 +1842,10 @@ async def change_status(
             status_code=409,
             detail="Esta OS foi alterada por outra pessoa. Recarregue antes de aplicar o status.",
         )
-    if payload.status == "awaiting_parts":
-        raise HTTPException(422, "Ag. peça é definido quando Compras autoriza uma solicitação.")
+    if payload.status in {"in_analysis", "awaiting_approval"}:
+        raise HTTPException(422, "Use Concluir análise ou emita o orçamento para avançar.")
+    if payload.status in {"awaiting_parts", "awaiting_repair", "awaiting_quote", "delivered"}:
+        raise HTTPException(422, "Esta etapa é um substatus da OS.")
     await _apply_status_change(db, work_order, payload, user)
     await db.commit()
     return _to_work_order_output(
@@ -1855,7 +1858,7 @@ async def _apply_status_change(db, work_order, payload, user):
     if payload.status == "quote_sent":
         raise HTTPException(422, "O envio é registrado pelo SMTP na aba Orçamento.")
     is_builtin_status = payload.status in WORK_ORDER_STATUSES
-    if payload.status in BUSINESS_STATUS_TARGETS:
+    if payload.status in BUSINESS_STATUS_TARGETS and payload.status != "in_analysis":
         configured_status = await _workflow_option_by_code(
             db,
             kind="status",
@@ -1920,6 +1923,7 @@ async def _apply_status_change(db, work_order, payload, user):
             )
 
         await _sync_finance_on_status_change(db, work_order, previous, payload.status, user.id)
+        await stage_flags(db, work_order, user.id)
         status_labels = {
             "received": "Recebido", "awaiting_analysis": "Aguardando análise",
             "under_analysis": "Analisado", "in_analysis": "Analisado",
@@ -1935,12 +1939,12 @@ async def _apply_status_change(db, work_order, payload, user):
         previous_label = status_labels.get(previous, previous.replace("_", " ").capitalize())
         order_number = str(work_order.number).removeprefix("OS-")
         await work_order_activity(db, actor=user, work_order=work_order,
-            action="analysis_completed" if payload.status == "awaiting_quote" else "os_status_changed",
+            action="analysis_completed" if payload.status == "in_analysis" else "os_status_changed",
             title=f"OS {order_number} · {label}",
             message=f"{user.name} alterou o status de {previous_label} para {label}. Cliente: {work_order.customer_name}.",
-            details=payload.note, module="orcamentos" if payload.status == "awaiting_quote" else "laboratorio",
-            severity="warning" if payload.status == "awaiting_quote" else "info")
-        if payload.status == "awaiting_quote":
+            details=payload.note, module="orcamentos" if payload.status == "in_analysis" else "laboratorio",
+            severity="warning" if payload.status == "in_analysis" else "info")
+        if payload.status == "in_analysis":
             # A gestão vê o mesmo fato na fila de orçamentos; técnicos recebem
             # um registro de laboratório, sem acesso à fila comercial/valores.
             await work_order_activity(db, actor=user, work_order=work_order,
@@ -1962,8 +1966,12 @@ async def toggle_substatus(
     db: AsyncSession = DB_DEP,
 ):
     work_order = await _work_order_or_404(db, work_order_id, for_update=True)
-    if substatus_code == "quote_sent":
-        raise HTTPException(422, "O envio é registrado pelo SMTP na aba Orçamento.")
+    if substatus_code in FLAGS - {"awaiting_order", "delivered"}:
+        raise HTTPException(422, "Este substatus é atualizado automaticamente.")
+    if substatus_code == "awaiting_order" and work_order.status != "awaiting_pickup":
+        raise HTTPException(409, "Ag. Pedido se aplica a uma OS liberada.")
+    if substatus_code == "delivered" and work_order.status != "invoiced":
+        raise HTTPException(409, "Registre a entrega após o faturamento.")
     if work_order.is_inactive:
         raise HTTPException(status_code=409, detail="OS inativada não pode mudar de substatus.")
     if work_order.version != payload.version:
@@ -1987,10 +1995,10 @@ async def toggle_substatus(
         active=payload.active,
         user_id=user.id,
     )
-    if payload.active and substatus_code == "awaiting_delivery" and work_order.completed_at is None:
-        work_order.completed_at = datetime.now(UTC)
-    if payload.active and substatus_code == "delivered" and work_order.delivered_at is None:
-        work_order.delivered_at = datetime.now(UTC)
+    if substatus_code == "delivered":
+        work_order.delivered_at = (work_order.delivered_at or datetime.now(UTC)) if payload.active else None
+        await _set_work_order_substatus(db, work_order=work_order, code="awaiting_delivery",
+                                        active=not payload.active, user_id=user.id)
     work_order.version += 1
     db.add(
         LaboratoryAuditEvent(
@@ -2724,7 +2732,7 @@ async def quote_pdf_endpoint(
     )
     if not quote:
         raise HTTPException(status_code=404, detail="Orçamento não encontrado.")
-    work_order = await _work_order_or_404(db, quote.work_order_id)
+    work_order = await _work_order_or_404(db, quote.work_order_id, for_update=not preview)
     _require_quote_permission(user)
 
     disposition = "inline" if preview else "attachment"
@@ -2785,6 +2793,7 @@ async def quote_pdf_endpoint(
         )
         quote.emitted_at = issued_at
         quote.status = "emitted"
+        quote_issued(db, work_order, user.id)
         work_order.version += 1
         quote.issued_pdf = pdf_bytes if layout == "artistic" else other_pdf
         quote.issued_simple_pdf = pdf_bytes if layout == "simple" else other_pdf
@@ -2800,7 +2809,7 @@ async def quote_pdf_endpoint(
 
 def can_complete_analysis(order):
     return (not order.is_inactive and not order.is_cancelled
-            and (order.status in {"received", "awaiting_analysis", "in_analysis", "warranty"}
+            and (order.status in {"received", "awaiting_analysis", "warranty"}
                  or order.status not in WORK_ORDER_STATUSES))
 
 
@@ -2837,7 +2846,7 @@ async def confirm_analysis(work_order_id: int, payload: ConfirmAnalysisInput,
                                 action="analysis_confirmed", description="Análise técnica confirmada."))
     if payload.complete:
         await _apply_status_change(db, order, StatusChangeInput(
-            status="awaiting_quote", version=order.version, note="Análise concluída em Dados técnicos."
+            status="in_analysis", version=order.version, note="Análise concluída em Dados técnicos."
         ), user)
     await db.commit()
     return analysis_result(order)

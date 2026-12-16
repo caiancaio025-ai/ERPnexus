@@ -6,7 +6,8 @@ from sqlalchemy import func, select, exists
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
-from app.laboratory.models import LaboratoryStatusHistory, LaboratoryWorkOrder
+from app.laboratory.models import LaboratoryAuditEvent, LaboratoryWorkOrder
+from app.laboratory.workflow_stages import stage_flags
 from app.purchasing.material_models import MaterialRequest, MaterialRequestEvent
 from app.purchasing.material_schemas import MaterialRequestOutput
 from app.purchasing.numbering import next_purchasing_code
@@ -77,15 +78,6 @@ def material_request_total(request: MaterialRequest) -> Decimal:
     return Decimal(request.unit_cost or 0) * Decimal(request.quantity or 0)
 
 
-def record_parts_status(db, order, target, note, user_id):
-    if order.status == target:
-        return
-    db.add(LaboratoryStatusHistory(work_order_id=order.id, previous_status=order.status,
-                                   new_status=target, note=note, user_id=user_id))
-    order.status = target
-    order.version += 1
-
-
 async def sync_parts_status(db, request, user_id):
     if request.work_order_id is None:
         return
@@ -95,16 +87,12 @@ async def sync_parts_status(db, request, user_id):
     ).with_for_update(of=LaboratoryWorkOrder).execution_options(populate_existing=True))
     if not order or order.is_inactive or order.is_cancelled:
         return
-    if request.status == "approved":
-        if order.status not in {"completed", "awaiting_pickup", "delivered", "invoiced", "cancelled", "no_repair"}:
-            record_parts_status(db, order, "awaiting_parts", f"Compra de peça autorizada em {request.code}.", user_id)
-    elif order.status == "awaiting_parts":
-        statuses = set((await db.scalars(select(MaterialRequest.status).where(
-            MaterialRequest.work_order_id == order.id,
-            MaterialRequest.status.notin_(("awaiting_approval", "cancelled", "rejected")),
-        ))).all())
-        if statuses and statuses <= {"received", "delivered_to_lab"}:
-            record_parts_status(db, order, "awaiting_repair", "Todas as peças solicitadas foram recebidas.", user_id)
+    if order.status == "approved" and await stage_flags(db, order, user_id):
+        order.version += 1
+        db.add(LaboratoryAuditEvent(
+            work_order_id=order.id, action="parts_stage_changed", user_id=user_id,
+            description=f"Situação das peças atualizada pela solicitação {request.code}.",
+        ))
 
 
 async def recalculate_work_order_parts_cost(db: AsyncSession, work_order_id: int | None) -> Decimal | None:

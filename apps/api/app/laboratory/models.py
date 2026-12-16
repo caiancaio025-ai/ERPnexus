@@ -34,6 +34,8 @@ class LaboratoryCustomer(Base):
     company_code: Mapped[str] = mapped_column(String(40), index=True)
     document: Mapped[str | None] = mapped_column(String(20), index=True)
     legal_name: Mapped[str] = mapped_column(String(180), index=True)
+    serasa_color: Mapped[str | None] = mapped_column(String(10))
+    serasa_checked_on: Mapped[date | None] = mapped_column(Date)
     quote_payment_terms: Mapped[str | None] = mapped_column(String(200))
     trade_name: Mapped[str | None] = mapped_column(String(180), index=True)
     state_registration: Mapped[str | None] = mapped_column(String(30))

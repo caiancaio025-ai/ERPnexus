@@ -171,7 +171,7 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
   const [companies, setCompanies] = useState<CompanyProfile[]>([]);
   const [locationConfig, setLocationConfig] = useState<LaboratoryLocationConfig>({ areas: [], racks: [], locations: [] });
   const [company, setCompany] = useState<CompanyCode | "all">("all");
-  const [substatusFilter, setSubstatusFilter] = useState("");
+  const [substatusFilter, setSubstatusFilter] = useState(() => new URLSearchParams(window.location.search).get("aba") === "orcamentos" ? "awaiting_quote" : "");
   const [statusFilter, setStatusFilter] = useState<WorkOrderStatus | "all">("all");
   const now = new Date();
   const [monthFilter, setMonthFilter] = useState<number | "all">(now.getMonth() + 1);
@@ -318,7 +318,7 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
   }, []);
 
   function filterByPriorityStatus(status: WorkOrderStatus) {
-    setView("orders"); setStatusFilter(status); setPage(1);
+    setView("orders"); setSubstatusFilter(""); setStatusFilter(status); setPage(1);
   }
 
   async function openOrder(orderId: number, initialTab: DetailTab = "general") {
@@ -618,7 +618,7 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
   }
 
   const primaryStatusOptions = configuredStatuses(workflowOptions);
-  const filterSteps = operationalStatusOptions.filter(step => !workflowOptions.some(option =>
+  const filterSteps = operationalStatusOptions.filter(step => !["awaiting_quote", "awaiting_parts", "awaiting_repair", "quote_sent"].includes(step.value) && !workflowOptions.some(option =>
     option.kind === "status" && option.code === step.value));
   const filterFlags = workflowOptions.filter(option => option.kind === "substatus" && option.is_active)
     .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
@@ -685,13 +685,13 @@ export function LaboratoryDashboard({ user, onLogout }: Props) {
         {view !== "locations" && view !== "technician_report" && view !== "grouped_quotes" && <>
         <section className="lab-priority-kpis" aria-label="Prioridades comerciais do laboratório">
           <button className={statusFilter === "in_analysis" ? "active" : ""} onClick={() => filterByPriorityStatus("in_analysis")}>
-            <span>ANALISADO</span><strong>{summary?.analyzed ?? 0}</strong><small>Etapa de análise</small>
+            <span>ANALISADO</span><strong>{summary?.analyzed ?? 0}</strong><small>Aguardando orçamento</small>
           </button>
           <button className={statusFilter === "awaiting_approval" ? "active" : ""} onClick={() => filterByPriorityStatus("awaiting_approval")}>
             <span>AG. APROVAÇÃO</span><strong>{summary?.awaiting_approval ?? 0}</strong><small>Aguardando retorno do cliente</small>
           </button>
           <button className={statusFilter === "approved" ? "active" : ""} onClick={() => filterByPriorityStatus("approved")}>
-            <span>APROVADOS</span><strong>{summary?.approved ?? 0}</strong><small>Liberados p/ reparo</small>
+            <span>APROVADOS</span><strong>{summary?.approved ?? 0}</strong><small>Aguardando peças ou reparo</small>
           </button>
         </section>
         <section className="lab-secondary-kpis">
@@ -1169,13 +1169,19 @@ function OrderDetail({ beforeDeliveryLabel, userId, error, onReload, onSuggestLo
     if (tab === "quote" && quoteSaveRef.current && !await quoteSaveRef.current.saveIfNeeded()) return;
     action();
   }
+  const automaticStages = new Set(["in_analysis", "awaiting_approval", "quote_sent", "awaiting_quote", "awaiting_parts", "awaiting_repair", "delivered"]);
   const visibleBusinessStatuses = configuredStatuses(workflowOptions)
-    .filter(item => item.value !== detail.status && item.value !== "quote_sent" && item.value !== "awaiting_parts");
+    .filter(item => item.value !== detail.status && !automaticStages.has(item.value));
   const visibleOperationalStatuses = operationalStatusOptions.filter(item =>
-    item.value !== detail.status && item.value !== "quote_sent" && item.value !== "awaiting_parts" &&
+    item.value !== detail.status && !automaticStages.has(item.value) &&
     !workflowOptions.some(option => option.kind === "status" && option.code === item.value));
   const substatusOptions = workflowOptions
-    .filter((item) => item.kind === "substatus" && item.is_active)
+    .filter(item => {
+      if (item.kind !== "substatus" || !item.is_active) return false;
+      if (item.code === "awaiting_order") return detail.status === "awaiting_pickup";
+      if (item.code === "delivered") return detail.status === "invoiced";
+      return !["quote_ready", "quote_sent", "awaiting_quote", "awaiting_parts", "awaiting_repair", "awaiting_delivery"].includes(item.code);
+    })
     .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
 
   useEffect(() => {
@@ -1253,7 +1259,7 @@ function OrderDetail({ beforeDeliveryLabel, userId, error, onReload, onSuggestLo
         <button type="button" onClick={() => setDetail(detail.assigned_technician_id
           ? { ...detail, additional_technician_ids: [...detail.additional_technician_ids, myTechnician.id] }
           : { ...detail, assigned_technician_id: String(myTechnician.id) })}>Assumir equipamento</button>}
-        <TeamFields form={detail} technicians={technicians} change={patch => setDetail({ ...detail, ...patch })} /><label>Prioridade<select value={detail.priority} onChange={(e) => setDetail({ ...detail, priority: e.target.value as Priority })}>{Object.entries(priorityLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label></div><div className="lab-status-panel lab-status-workflow"><div className="lab-status-current"><span>Status atual</span><strong>{statusLabel(detail.status, workflowOptions)}</strong></div><label>Novo status<select value={targetStatus} disabled={loading} onChange={(e) => setTargetStatus(e.target.value as WorkOrderStatus | "")}><option value="">Selecione o status...</option>{visibleBusinessStatuses.length > 0 && <optgroup label="Status principais">{visibleBusinessStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}{visibleOperationalStatuses.length > 0 && <optgroup label="Etapas operacionais">{visibleOperationalStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}</select><small>A autorização da compra coloca a OS em Ag. peça. As mudanças de status ficam registradas no histórico.</small></label><ActionButton loading={loading} disabled={!targetStatus} icon={<RefreshCw size={17} />} onClick={() => { if (targetStatus) onStatus(targetStatus, `Status alterado manualmente de ${statusLabel(detail.status, workflowOptions)} para ${statusLabel(targetStatus, workflowOptions)}.`); }}>Aplicar status</ActionButton></div>{substatusOptions.length > 0 && <div className="lab-substatus-box"><div><strong>Sinalizadores / substatus</strong><span>Marque informações complementares sem criar novos status principais.</span></div><div className="lab-substatus-grid">{substatusOptions.map((item) => { const checked = detail.substatuses.includes(item.code); return <label key={item.id} className={checked ? "active" : ""}><input type="checkbox" checked={checked} disabled={loading || item.code === "quote_sent"} onChange={(event) => onSubstatus(item.code, event.target.checked)} /><span>{item.label}</span></label>; })}</div></div>}</>}
+        <TeamFields form={detail} technicians={technicians} change={patch => setDetail({ ...detail, ...patch })} /><label>Prioridade<select value={detail.priority} onChange={(e) => setDetail({ ...detail, priority: e.target.value as Priority })}>{Object.entries(priorityLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label></div><div className="lab-status-panel lab-status-workflow"><div className="lab-status-current"><span>Status atual</span><strong>{statusLabel(detail.status, workflowOptions)}</strong></div><label>Novo status<select value={targetStatus} disabled={loading} onChange={(e) => setTargetStatus(e.target.value as WorkOrderStatus | "")}><option value="">Selecione o status...</option>{visibleBusinessStatuses.length > 0 && <optgroup label="Status principais">{visibleBusinessStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}{visibleOperationalStatuses.length > 0 && <optgroup label="Etapas operacionais">{visibleOperationalStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}</select><small>A análise, a emissão do orçamento e a chegada das peças atualizam as etapas automaticamente.</small></label><ActionButton loading={loading} disabled={!targetStatus} icon={<RefreshCw size={17} />} onClick={() => { if (targetStatus) onStatus(targetStatus, `Status alterado manualmente de ${statusLabel(detail.status, workflowOptions)} para ${statusLabel(targetStatus, workflowOptions)}.`); }}>Aplicar status</ActionButton></div>{substatusOptions.length > 0 && <div className="lab-substatus-box"><div><strong>Sinalizadores / substatus</strong><span>Marque informações complementares sem criar novos status principais.</span></div><div className="lab-substatus-grid">{substatusOptions.map((item) => { const checked = detail.substatuses.includes(item.code); return <label key={item.id} className={checked ? "active" : ""}><input type="checkbox" checked={checked} disabled={loading || item.code === "quote_sent"} onChange={(event) => onSubstatus(item.code, event.target.checked)} /><span>{item.label}</span></label>; })}</div></div>}</>}
       {tab === "orderDocuments" && <EquipmentDocumentsPanel key={detail.id} fiscal workOrderId={detail.id} />}
       {tab === "documents" && <EquipmentDocumentsPanel workOrderId={detail.id} />}
       {tab === "quote" && <>{canManageQuote && <GroupedQuotesPanel workOrderId={detail.id} onChanged={onInventoryChange} />}<QuoteEditor

@@ -13,6 +13,8 @@ from test_purchasing_save_reliability_v48 import context, material, order_payloa
 
 async def test_pending_until_last_physical_receipt(context):
     db, user, _, order = context
+    order.status = "approved"
+    await db.commit()
     requests = []
     for name in ["Resistor 1k", "Capacitor"]:
         previous_status = order.status
@@ -26,14 +28,16 @@ async def test_pending_until_last_physical_receipt(context):
             await purchases.update_material_request(request.id, MaterialRequestUpdate(
                 status=status, unit_cost=Decimal("2.50"),
             ), user, db)
-        assert order.status == "awaiting_parts"
+        assert order.status == "approved"
+        assert "awaiting_parts" in lab._active_substatus_codes(order)
     for index, request in enumerate(requests):
         await purchases.update_material_request(request.id, MaterialRequestUpdate(status="received"), user, db)
-        assert order.status == ("awaiting_parts" if index == 0 else "awaiting_repair")
+        assert order.status == "approved"
+        assert lab._active_substatus_codes(order) == ["awaiting_parts" if index == 0 else "awaiting_repair"]
     await purchases.update_material_request(request.id, MaterialRequestUpdate(status="received"), user, db)
     assert list(await db.scalars(select(LaboratoryStatusHistory.new_status).where(
         LaboratoryStatusHistory.work_order_id == order.id,
-    ).order_by(LaboratoryStatusHistory.id))) == ["awaiting_parts", "awaiting_repair"]
+    ).order_by(LaboratoryStatusHistory.id))) == []
 
 
 async def test_analysis_to_quote_then_buyer_authorization(context):
@@ -43,21 +47,30 @@ async def test_analysis_to_quote_then_buyer_authorization(context):
     await lab.confirm_analysis(order.id, ConfirmAnalysisInput(
         description="Trocar capacitor", suggested_part_value="10.50", complete=True,
     ), user, db)
-    assert order.status == "awaiting_quote"
+    assert order.status == "in_analysis"
+    assert lab._active_substatus_codes(order) == ["awaiting_quote"]
     assert order.suggested_part_value == Decimal("10.50")
     pending = await lab.create_material_request_for_work_order(order.id, MaterialRequestCreate(
         item_name="Capacitor", quantity=1, inventory_destination="new", inventory_mode="bulk",
         inventory_name="Capacitor", inventory_category="componentes",
     ), user, db)
-    assert order.status == "awaiting_quote"
+    assert order.status == "in_analysis"
+    assert lab._active_substatus_codes(order) == ["awaiting_quote"]
     with pytest.raises(HTTPException) as error:
         await lab.change_status(order.id, StatusChangeInput(status="awaiting_parts", version=order.version), user, db)
     assert error.value.status_code == 422
     await purchases.update_material_request(pending.id, MaterialRequestUpdate(status="approved"), user, db)
-    assert order.status == "awaiting_parts"
+    assert order.status == "in_analysis"
+    lab.quote_issued(db, order, user.id)
+    assert order.status == "awaiting_approval"
+    assert lab._active_substatus_codes(order) == ["quote_ready"]
+    order.status = "approved"
+    await lab.stage_flags(db, order, user.id)
+    assert lab._active_substatus_codes(order) == ["awaiting_parts"]
+    await db.commit()
     assert list(await db.scalars(select(LaboratoryStatusHistory.new_status).where(
         LaboratoryStatusHistory.work_order_id == order.id,
-    ).order_by(LaboratoryStatusHistory.id))) == ["awaiting_quote", "awaiting_parts"]
+    ).order_by(LaboratoryStatusHistory.id))) == ["in_analysis", "awaiting_approval"]
 
 
 async def test_team_of_four_and_warranty_queue(context):
@@ -85,7 +98,7 @@ async def test_purchase_order_receipt_also_closes_linked_request(context):
     db, user, supplier, order = context
     payload = order_payload(supplier.id)
     purchase = await purchases.create_order(payload, user, db)
-    order.status = "awaiting_parts"
+    order.status = "approved"
     request = await material(db, user, order, status="purchased", unit_cost=Decimal("10.00"),
         purchase_reference=purchase.code, inventory_destination="new",
         inventory_name=purchase.inventory_name, inventory_mode="bulk")
@@ -93,7 +106,8 @@ async def test_purchase_order_receipt_also_closes_linked_request(context):
     for _ in range(2):
         await purchases.update_order(purchase.id, delivered, user, db)
     assert request.status == "received"
-    assert order.status == "awaiting_repair"
+    assert order.status == "approved"
+    assert lab._active_substatus_codes(order) == ["awaiting_repair"]
     movements = (await db.scalars(select(InventoryMovement).where(
         InventoryMovement.purchase_order_id == purchase.id))).all()
     assert len(movements) == 1 and movements[0].material_request_id == request.id

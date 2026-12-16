@@ -310,7 +310,9 @@ def register(prefix, module, model):
         if accepted and not follow_up:
             quote.emailed_at = when
             for order in affected_orders:
-                await lab._set_work_order_substatus(db, work_order=order, code="quote_sent", active=True, user_id=user.id)
+                if order.status != "awaiting_approval":
+                    continue
+                lab.replace_flags(order, {"quote_ready", "quote_sent"}, user.id)
                 order.version += 1
         await db.commit()
         return mail_panel(options, history, follow_up)

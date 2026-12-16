@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, load_only, raiseload
 
@@ -23,7 +23,7 @@ from app.dashboard.schemas import (
     QuickAction, WorkItem, WorkQueue,
 )
 from app.finance.models import FinancialEntry
-from app.laboratory.models import LaboratoryQuote, LaboratoryWorkOrder
+from app.laboratory.models import LaboratoryWorkOrder, LaboratoryWorkOrderSubstatus
 from app.laboratory.service import TERMINAL_STATUSES, personal_pending_orders
 from app.notifications.models import Notification
 from app.purchasing.material_models import MaterialRequest
@@ -155,11 +155,10 @@ async def _os_queue(db: AsyncSession, *, key: str, title: str, description: str,
                 LaboratoryWorkOrder.status.in_(statuses)]
     criteria.extend(period_criteria(LaboratoryWorkOrder.opened_at, period or DashboardPeriod()))
     if require_unquoted:
-        # Um orçamento já emitido não deve aparecer como "falta fazer".
-        criteria.append(~exists(select(LaboratoryQuote.id).where(
-            LaboratoryQuote.work_order_id == LaboratoryWorkOrder.id,
-            LaboratoryQuote.emitted_at.is_not(None),
-        )))
+        criteria.append(LaboratoryWorkOrder.substatuses.any(
+            (LaboratoryWorkOrderSubstatus.code == "awaiting_quote")
+            & LaboratoryWorkOrderSubstatus.is_active.is_(True)
+        ))
     count = int(await db.scalar(select(func.count(LaboratoryWorkOrder.id)).where(*criteria)) or 0)
     rows = list((await db.scalars(select(LaboratoryWorkOrder).options(
                   joinedload(LaboratoryWorkOrder.equipment), raiseload("*"),
@@ -287,7 +286,7 @@ async def build_summary(user: User, db: AsyncSession,
         if visible_quotes:
             queues.append(await _os_queue(db, key="quotes_pending", title="Orçamentos a elaborar",
                 description="Equipamentos analisados ainda sem orçamento emitido",
-                tone="warning", statuses=("awaiting_quote",),
+                tone="warning", statuses=("in_analysis", "awaiting_quote"),
                 status_label="Analisado", tab="quote", require_unquoted=True, period=period))
 
     purchases: list[PurchaseOrder] = []
