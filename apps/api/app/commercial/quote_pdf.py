@@ -386,18 +386,15 @@ def commercial_quote_pdf(
 def branded_quote_copy(stored: bytes) -> bytes:
     """Atualiza apenas a identificação do sistema na cópia de uma emissão antiga."""
     legacy = re.compile(rb"nexus\s+enterp(?:ri|rei)se", re.IGNORECASE)
-    if not legacy.search(stored):
+    if not stored.startswith(b"%PDF-") or b"/Author (Sentico)" in stored:
         return stored
 
     from pypdf import PdfReader, PdfWriter
     from pypdf.generic import DecodedStreamObject
 
     reader = PdfReader(BytesIO(stored))
-    author = (reader.metadata.author if reader.metadata else None) or ""
-    if not legacy.fullmatch(author.encode("utf-8")):
-        return stored
     writer = PdfWriter(clone_from=reader)
-    writer.add_metadata({"/Author": "Sentico"})
+    changed = False
     for page in writer.pages:
         stream = page.get_contents()
         if stream is None:
@@ -410,9 +407,13 @@ def branded_quote_copy(stored: bytes) -> bytes:
         updated = re.sub(rb"(?<=gerado eletronicamente pelo )" + legacy.pattern + rb"(?=\.)",
                          b"Sentico", updated, flags=re.IGNORECASE)
         if data != updated:
+            changed = True
             replacement = DecodedStreamObject()
             replacement.set_data(updated)
             page.replace_contents(replacement)
+    if not changed:
+        return stored
+    writer.add_metadata({"/Author": "Sentico"})
     result = BytesIO()
     writer.write(result)
     return result.getvalue()

@@ -629,10 +629,10 @@ async def quote_pdf(quote_id:int,user:CurrentUser,db:DbSession):
         stored = await db.scalar(select(CommercialQuote.issued_pdf).where(CommercialQuote.id == quote_id))
         if stored:
             copy = await asyncio.to_thread(branded_quote_copy, stored)
-            return Response(copy, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{quote.quote_number}.pdf"'})
+            return Response(copy, media_type="application/pdf", headers={"Cache-Control": "private, no-store", "Content-Disposition": f'inline; filename="{quote.quote_number}.pdf"'})
     items=list((await db.scalars(select(CommercialQuoteItem).where(CommercialQuoteItem.quote_id==quote.id).order_by(CommercialQuoteItem.sort_order))).all())
     pdf=await asyncio.to_thread(commercial_quote_pdf,quote=quote,company=company,customer=customer,items=items,show_values=_quote_allowed(user))
-    return Response(content=pdf,media_type="application/pdf",headers={"Content-Disposition":f'inline; filename="{quote.quote_number}.pdf"'})
+    return Response(content=pdf,media_type="application/pdf",headers={"Cache-Control": "private, no-store", "Content-Disposition":f'inline; filename="{quote.quote_number}.pdf"'})
 
 
 @router.get("/preventive-orders", response_model=list[PreventiveOrderOutput])

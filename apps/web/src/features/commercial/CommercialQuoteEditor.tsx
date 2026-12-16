@@ -148,7 +148,7 @@ export function CommercialQuoteEditor({ quoteType, companies, customers, equipme
         {selected && ["issued", "approved"].includes(selected.status) && <QuoteEmailPanel key={selected.id} endpoint={`/commercial/quotes/${selected.id}/email`} onSent={() => onEmailSent({...selected, emailed_at: new Date().toISOString()})} />}
       </div>
       <footer className="com-editor-footer">
-        {selected && <button className="com-btn" onClick={()=>window.open(`/api/commercial/quotes/${selected.id}/pdf`,"_blank","noopener,noreferrer")}><Printer size={16}/> Visualizar PDF</button>}
+        {selected && <button className="com-btn" onClick={()=>window.open(`/api/commercial/quotes/${selected.id}/pdf?marca=sentico`,"_blank","noopener,noreferrer")}><Printer size={16}/> Visualizar PDF</button>}
         <div className="com-spacer"/>
         {!locked && <button disabled={saving} className="com-btn primary" onClick={()=>void save()}><Save size={16}/> {saving?"Salvando...":"Salvar rascunho"}</button>}
         {selected && !locked && <button disabled={saving} className="com-btn success" onClick={()=>void issue()}><Send size={16}/> Emitir orçamento</button>}
