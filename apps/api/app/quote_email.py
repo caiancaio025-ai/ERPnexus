@@ -16,6 +16,7 @@ from app.auth.router import current_user
 from app.commercial import router as commercial
 from app.commercial.models import CommercialQuote, CommercialCompanyProfile, IssuerMailProfile
 from app.core.config import settings
+from app.core.mail_signature import MailSignature, read_signature, save_signature
 from app.core.quote_delivery_history import delivery_record, follow_up_due, mail_panel, save_record, status_at
 from app.core.db import get_db
 from app.core.issuer_mail_key import issuer_cipher
@@ -26,6 +27,28 @@ from app.laboratory import router as lab
 from app.laboratory.models import LaboratoryCustomer, LaboratoryGroupedQuote, LaboratoryQuote, LaboratoryWorkOrder
 
 router = APIRouter()
+
+
+@router.get("/mail-signatures/{code}")
+async def my_signature(code: str, user=Depends(current_user)):
+    signature = await asyncio.to_thread(read_signature, settings.storage_root, user.id, code)
+    return {"signature": signature, "login_name": user.name}
+
+
+@router.put("/mail-signatures/{code}")
+async def update_my_signature(code: str, payload: MailSignature, db=Depends(get_db), user=Depends(current_user)):
+    company = await db.scalar(select(CommercialCompanyProfile).where(CommercialCompanyProfile.company_code == code))
+    if company is None:
+        raise HTTPException(404, "Empresa não encontrada.")
+    if payload.mode == "image" and not payload.image:
+        raise HTTPException(422, "Escolha a imagem da assinatura.")
+    if payload.mode == "default":
+        payload = MailSignature()
+    try:
+        await asyncio.to_thread(save_signature, settings.storage_root, user.id, code, payload)
+    except OSError as exc:
+        raise HTTPException(503, "Falha ao salvar a assinatura. Verifique o armazenamento.") from exc
+    return {"signature": payload, "login_name": user.name}
 
 
 class SendQuote(BaseModel):
@@ -201,7 +224,8 @@ def register(prefix, module, model):
         result["follow_up_at"] = min(deadlines).isoformat() if available else None
         result["sender"] = profile.sender if profile and profile.sender else settings.smtp_from
         result["subject"] = f"Retorno sobre o orçamento nº {number}" if follow_up else f"Orçamento nº {number}"
-        result["body"] = message_body(number, user.name, datetime.now(ZoneInfo(settings.smtp_timezone)).hour,
+        signature = await asyncio.to_thread(read_signature, settings.storage_root, user.id, company)
+        result["body"] = message_body(number, "\n".join(signature.lines(user.name)), datetime.now(ZoneInfo(settings.smtp_timezone)).hour,
                                       email_template(profile, follow_up))
         return result
 
@@ -249,8 +273,9 @@ def register(prefix, module, model):
         try:
             profile = await db.get(IssuerMailProfile, company)
             transport = mail_settings(profile)
+            signature = await asyncio.to_thread(read_signature, settings.storage_root, user.id, company)
             msg = compose(transport, user, number, company, recipients, pdf,
-                          email_template(profile, follow_up))
+                          email_template(profile, follow_up), signature=signature)
             if follow_up:
                 msg.replace_header("Subject", f"Retorno sobre o orçamento nº {number}")
         except (ValueError, KeyError, OSError) as exc:

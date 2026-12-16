@@ -1337,3 +1337,34 @@ html[data-sentico-theme="claro"] .lab-quote-editor .lab-quote-save-confirmation 
   .lab-detail > .lab-detail-tabs .lab-tab-button { flex-direction: column; padding: 5px 2px; gap: 3px; font-size: .78rem; }
   .lab-detail > .lab-detail-body-scroll { overflow: visible; }
 }
+
+/* A identificação e a navegação ficam fora da área de rolagem. */
+.lab-modal.lab-modal-top > .lab-detail {
+  display: flex;
+  flex-direction: column;
+  max-height: 92dvh;
+  overflow: hidden;
+}
+.lab-detail > :is(.lab-detail-header, .lab-detail-tabs, .lab-detail-footer) {
+  flex: 0 0 auto;
+  position: relative;
+  inset: auto;
+}
+.lab-detail > .lab-detail-body-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+@media (max-width: 760px) {
+  .lab-modal.lab-modal-top > .lab-detail { max-height: 100dvh; }
+  .lab-detail > .lab-detail-header { max-height: 32dvh; overflow-y: auto; }
+  .lab-detail > .lab-detail-tabs .lab-tab-button { min-height: 34px; }
+}
+@media (max-height: 650px) {
+  .lab-detail > .lab-detail-header { max-height: 24dvh; overflow-y: auto; padding-block: 6px; }
+  .lab-detail > .lab-detail-tabs { max-height: 30dvh; overflow-y: auto; padding-block: 4px; }
+  .lab-detail > .lab-detail-footer { padding-block: 5px; }
+}

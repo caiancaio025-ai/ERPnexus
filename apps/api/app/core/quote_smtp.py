@@ -1,4 +1,5 @@
 """Mensagem e transporte dos orçamentos, sem dependência do banco."""
+from base64 import b64decode
 import smtplib
 import ssl
 from datetime import datetime
@@ -66,14 +67,15 @@ def message_body(number, signature, hour, template=DEFAULT_BODY):
     return body.replace("{assinatura}", signature)
 
 
-def compose(settings, user, number, company_code, recipients, attachment, template=DEFAULT_BODY):
+def compose(settings, user, number, company_code, recipients, attachment, template=DEFAULT_BODY, *, signature=None):
     sender = mailbox(settings.smtp_from)
     if not settings.smtp_host or not sender or settings.smtp_security not in {"starttls", "ssl"}:
         raise ValueError("Configure o servidor SMTP, o remetente e a segurança TLS na API.")
     if not 1 <= settings.smtp_port <= 65535 or bool(settings.smtp_username) != bool(settings.smtp_password):
         raise ValueError("Confira a porta e as credenciais SMTP da API.")
     now = datetime.now(ZoneInfo(settings.smtp_timezone))
-    body = message_body(number, user.name, now.hour, template)
+    lines = signature.lines(user.name) if signature else [user.name]
+    body = message_body(number, "\n".join(lines), now.hour, template)
     assets = Path(__file__).resolve().parents[1] / "laboratory/assets"
     logo = assets / ("universo_entrega.png" if company_code == "universo_eletronica" else "gear_logo.png")
     if settings.smtp_logo_directory and Path(company_code).name == company_code:
@@ -90,9 +92,31 @@ def compose(settings, user, number, company_code, recipients, attachment, templa
     msg["Date"] = format_datetime(now)
     msg["Message-ID"] = make_msgid()
     msg.set_content(body)
-    html = '<div style="white-space:normal">' + "<br>".join(escape(line) for line in body.splitlines()) + "</div>"
-    msg.add_alternative(html + f'<img src="cid:{cid[1:-1]}" width="92" alt="Logo da empresa">', subtype="html")
-    msg.get_payload()[1].add_related(logo.read_bytes(), maintype="image", subtype="png", cid=cid, disposition="inline")
+    marker = make_msgid()
+    content = message_body(number, marker, now.hour, template)
+    html = "<br>".join(escape(line) for line in content.splitlines())
+    mode = signature.mode if signature else "default"
+    image = None
+    subtype = "png"
+    if mode == "default":
+        image = logo.read_bytes()
+    elif signature.image:
+        prefix, data = signature.image.split(",", 1)
+        image = b64decode(data, validate=True)
+        subtype = "jpeg" if "jpeg" in prefix else "png"
+    parts = []
+    if mode != "image":
+        parts.append(f"<strong>{escape(lines[0])}</strong>")
+        parts.extend(escape(line) for line in lines[1:])
+    if image:
+        width = {"default": 92, "image": 420, "text": 132}[mode]
+        alt = escape(user.name) if mode == "image" else "Logo da empresa"
+        parts.append(f'<img src="cid:{cid[1:-1]}" width="{width}" alt="{alt}" '
+                     'style="max-width:100%;height:auto;margin-top:6px">')
+    block = '<span style="font:15px/1.5 Arial,sans-serif">' + "<br>".join(parts) + "</span>"
+    msg.add_alternative("<div>" + html.replace(escape(marker), block) + "</div>", subtype="html")
+    if image:
+        msg.get_payload()[1].add_related(image, maintype="image", subtype=subtype, cid=cid, disposition="inline")
     msg.add_attachment(attachment, maintype="application", subtype="pdf", filename=f"Orçamento {number}.pdf")
     return msg
 
