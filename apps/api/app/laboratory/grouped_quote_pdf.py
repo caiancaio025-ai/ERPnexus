@@ -1,4 +1,5 @@
 """Documento único para várias OS, com a identidade visual do orçamento atual."""
+import re
 from datetime import datetime
 from decimal import Decimal
 from io import BytesIO
@@ -23,6 +24,15 @@ def _date(value) -> str:
         return datetime.fromisoformat(str(value)).strftime("%d/%m/%Y")
     except (TypeError, ValueError):
         return str(value or "Não informada")
+
+
+def _order_heading(order: dict) -> str:
+    number = re.sub(r"^(?:OS(?:[\s-]+|(?=\d)))+", "", str(order["number"]).strip(), flags=re.I)
+    title = f"OS-{number}"
+    serial = str(order.get("equipment_serial") or "").strip()
+    if serial and serial.casefold() not in {"não informada", "não informado", "nao informada", "nao informado"}:
+        title += f" - SÉRIE {serial}"
+    return title
 
 
 def grouped_quote_pdf(snapshot: dict) -> bytes:
@@ -91,7 +101,7 @@ def grouped_quote_pdf(snapshot: dict) -> bytes:
     for order in orders:
         equipment = " ".join(str(order.get(key) or "").strip() for key in ("equipment_type", "manufacturer", "model")).strip()
         block = [
-            _section_title(f"OS {order['number']} - SÉRIE {order.get('equipment_serial') or 'Não informada'}", heading),
+            _section_title(_order_heading(order), heading),
             Spacer(1, 4), Paragraph(f"<b>Equipamento:</b> {_safe(equipment)}", body),
             Paragraph(f"<b>Entrada:</b> {_date(order['opened_at'])} &nbsp;&nbsp; <b>NF de entrada:</b> {_safe(order.get('entry_invoice'))}", body),
             Spacer(1, 5),

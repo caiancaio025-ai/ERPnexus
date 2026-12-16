@@ -131,3 +131,18 @@ def test_pdf_half_cent_lines_match_the_sum_printed_in_each_os():
     text = "\n".join(page.get_text() for page in document)
     assert text.count("R$ 0,01") >= 2
     assert "R$ 0,02" in text and "R$ 1,02" in text
+
+
+def test_grouped_pdf_order_numbers_and_optional_series():
+    fitz = pytest.importorskip("fitz")
+    snapshot = sample_snapshot(count=2)
+    first, second = snapshot["quote"]["work_orders"]
+    first.update(number="OS-37484", equipment_serial=None)
+    second.update(number="30803", equipment_serial="ABC-42")
+    content = grouped_quote_pdf(snapshot)
+    with fitz.open(stream=content, filetype="pdf") as pdf:
+        text = "\n".join(page.get_text() for page in pdf)
+    assert "OS-37484" in [line.strip() for line in text.splitlines()]
+    assert "OS-30803 - SÉRIE ABC-42" in text
+    assert "OS OS-" not in text
+    assert "SÉRIE Não informada" not in text
