@@ -1223,18 +1223,6 @@ function OrderDetail({ beforeDeliveryLabel, userId, error, onReload, onSuggestLo
         <button type="button" className="lab-close-button lab-detail-close-desktop" aria-label="Fechar detalhe da OS" disabled={loading} onClick={() => void leaveDetail(onClose)}><X /></button>
       </div>
     </header>
-    {deliveryOpen && canPrintDeliveryLabel && <section className="lab-exit-invoices quote-mail-card">
-      <header className="quote-mail-heading"><Printer size={20}/><div><h3>Etiqueta de entrega</h3><small>Impressão em 40 × 40 mm</small></div></header>
-      <div className="lab-grid three">
-        <Input label="NF de entrada ou SNF" value={detail[deliveryEntry]} onChange={value => setDetail({...detail, [deliveryEntry]: value})} />
-        <Input label="NF de saída" value={detail[deliveryExit]} onChange={value => setDetail({...detail, [deliveryExit]: value})} />
-        <label>Solicitante (opcional)<input maxLength={120} value={requester} onChange={event => setRequester(event.target.value)} /></label>
-      </div>
-      {deliveryCycle && <small>Notas do ciclo de garantia {deliveryCycle.round}.</small>}
-      {deliveryError && <p role="alert">{deliveryError}</p>}
-      <ActionButton loading={printing} disabled={loading} onClick={() => void generateDeliveryLabel()} icon={<Printer size={16}/>}>Salvar OS e abrir para impressão</ActionButton>
-    </section>}
-    {error && <div className="lab-alert error" role="alert">{error} <button type="button" className="lab-reload-detail" disabled={loading} onClick={onReload}>Recarregar O.S.</button></div>}
     <nav className="lab-detail-tabs" aria-label="Seções da ordem de serviço">
       <TabButton active={tab === "general"} disabled={loading} icon={<Pencil size={16} />} onClick={() => void leaveDetail(() => onTab("general"))}>Edição completa</TabButton>
       <TabButton active={tab === "technical"} disabled={loading} icon={<Wrench size={16} />} onClick={() => void leaveDetail(() => onTab("technical"))}>Dados técnicos</TabButton>
@@ -1248,7 +1236,20 @@ function OrderDetail({ beforeDeliveryLabel, userId, error, onReload, onSuggestLo
       <TabButton active={tab === "mechanics"} disabled={loading} icon={<Wrench size={16} />} onClick={() => void leaveDetail(() => onTab("mechanics"))}>Mecânica</TabButton>
       <TabButton active={tab === "history"} disabled={loading} icon={<History size={16} />} onClick={() => void leaveDetail(() => onTab("history"))}>Histórico</TabButton>
     </nav>
-    <fieldset className="lab-detail-body-scroll" disabled={loading || detail.is_inactive} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+    <div className="lab-detail-body-scroll" key={detail.id + "-" + tab}>
+    {deliveryOpen && canPrintDeliveryLabel && <section className="lab-exit-invoices quote-mail-card">
+      <header className="quote-mail-heading"><Printer size={20}/><div><h3>Etiqueta de entrega</h3><small>Impressão em 40 × 40 mm</small></div></header>
+      <div className="lab-grid three">
+        <Input label="NF de entrada ou SNF" value={detail[deliveryEntry]} onChange={value => setDetail({...detail, [deliveryEntry]: value})} />
+        <Input label="NF de saída" value={detail[deliveryExit]} onChange={value => setDetail({...detail, [deliveryExit]: value})} />
+        <label>Solicitante (opcional)<input maxLength={120} value={requester} onChange={event => setRequester(event.target.value)} /></label>
+      </div>
+      {deliveryCycle && <small>Notas do ciclo de garantia {deliveryCycle.round}.</small>}
+      {deliveryError && <p role="alert">{deliveryError}</p>}
+      <ActionButton loading={printing} disabled={loading} onClick={() => void generateDeliveryLabel()} icon={<Printer size={16}/>}>Salvar OS e abrir para impressão</ActionButton>
+    </section>}
+    {error && <div className="lab-alert error" role="alert">{error} <button type="button" className="lab-reload-detail" disabled={loading} onClick={onReload}>Recarregar O.S.</button></div>}
+    <fieldset disabled={loading || detail.is_inactive} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
     <div className="lab-detail-content">
       {tab === "general" && <><SectionTitle title="Informações do equipamento" /><div className="lab-grid three"><Input label="Equipamento" value={detail.equipment_type} onChange={(value) => setDetail({ ...detail, equipment_type: value })} /><Input label="Fabricante" value={detail.manufacturer} onChange={(value) => setDetail({ ...detail, manufacturer: value })} /><Input label="Modelo" value={detail.model} onChange={(value) => setDetail({ ...detail, model: value })} /><Input label="Número de série" value={detail.serial_number} onChange={(value) => setDetail({ ...detail, serial_number: value })} /><Input label="Potência" value={detail.power} onChange={(value) => setDetail({ ...detail, power: value })} /><Input label="Tensão" value={detail.voltage} onChange={(value) => setDetail({ ...detail, voltage: value })} /></div><SectionTitle title="Cliente e documentos" /><div className="lab-grid"><CustomerSearchSelect customers={customers} companyCode={detail.company_code} value={detail.customer_id} customerName={detail.customer_name} onChange={(customer) => setDetail({ ...detail, customer_id: String(customer.id), customer_name: customer.legal_name })} /><SelectCompany companies={companies} value={detail.company_code} onChange={(value) => setDetail({ ...detail, company_code: value, customer_id: "", customer_name: "" })} /></div><StandardInvoices values={detail} onChange={(field, value) => setDetail({ ...detail, [field]: value })} /><WarrantyInvoices values={detail} onChange={(field, value) => setDetail({ ...detail, [field]: value })} /><HistoricalInvoiceNotes values={detail} /><div className="lab-location-editor"><div className="lab-location-field"><SelectLocation locations={locations} value={detail.storage_location} onChange={(value) => setDetail({ ...detail, storage_location: value })} />{detail.storage_location && <button type="button" className="lab-location-current lab-location-current-button" onClick={() => onLocationPreview(detail.storage_location)} title="Mostrar esta posição no mapa"><MapPin size={15} /> Posição atual: <strong>{detail.storage_location}</strong><span>Ver no mapa</span></button>}</div><div className="lab-location-actions"><button type="button" className="lab-location-suggest" disabled={suggestingLocation} onClick={onSuggestLocation}>Sugerir melhor posição</button><button type="button" className="lab-location-release" disabled={!detail.storage_location} onClick={()=>setDetail({...detail,storage_location:""})}>Liberar posição</button></div><small className="lab-location-help">A localização é física e independente do status. Mais de uma O.S. pode compartilhar a mesma posição; a sugestão prioriza os espaços menos carregados.</small></div><label>Defeito informado<textarea rows={4} value={detail.reported_defect} onChange={(e) => setDetail({ ...detail, reported_defect: e.target.value })} /></label><div className="lab-grid"><label>Condição de entrada<textarea rows={4} value={detail.entry_condition} onChange={(e) => setDetail({ ...detail, entry_condition: e.target.value })} /></label><label>Acessórios recebidos<textarea rows={4} value={detail.accessories_received} onChange={(e) => setDetail({ ...detail, accessories_received: e.target.value })} /></label></div></>}
       {tab === "technical" && <><TechnicalAnalysis key={detail.id} order={detail.id} onComplete={onInventoryChange} /><label>Observações internas<textarea rows={6} value={detail.internal_notes} onChange={(e) => setDetail({ ...detail, internal_notes: e.target.value })} /></label></>}
@@ -1288,6 +1289,7 @@ function OrderDetail({ beforeDeliveryLabel, userId, error, onReload, onSuggestLo
     </div>
     </fieldset>
     <footer className="lab-detail-footer"><ActionButton disabled={loading} variant="secondary" icon={<X size={17} />} onClick={() => void leaveDetail(onClose)}>Fechar</ActionButton><ActionButton loading={tab === "quote" ? false : loading} success={tab === "quote" ? false : saved} disabled={tab === "quote" && !canManageQuote} icon={<Save size={17} />} onClick={tab === "quote" ? () => { void quoteSaveRef.current?.save(); } : onSave}>{tab === "quote" ? "Salvar orçamento" : saved ? "Salvo" : "Salvar alterações"}</ActionButton></footer>
+    </div>
   </section></div>;
 }
 

@@ -1100,7 +1100,7 @@
   .lab-detail .lab-status-workflow { grid-template-columns:minmax(0,1fr); }
   .lab-detail .lab-order-receivables-items button { grid-template-columns:repeat(2,minmax(0,1fr)); }
 
-  .lab-detail > .lab-detail-footer {
+  .lab-detail-body-scroll > .lab-detail-footer {
     flex:0 0 auto;
     position:relative;
     bottom:auto;
@@ -1112,7 +1112,7 @@
     padding:9px 12px max(10px,env(safe-area-inset-bottom));
     box-shadow:0 -8px 22px rgba(0,0,0,.12);
   }
-  .lab-detail > .lab-detail-footer > .lab-action-button {
+  .lab-detail-body-scroll > .lab-detail-footer > .lab-action-button {
     width:100%;
     min-width:0;
     min-height:44px;
@@ -1128,7 +1128,7 @@
   .lab-detail-compact-controls { gap:5px; }
   .lab-detail-actions-toggle { padding:9px 7px; }
   .lab-detail .lab-quote-item:not(.lab-quote-item-head) { grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 40px; padding:8px; }
-  .lab-detail > .lab-detail-footer { grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); }
+  .lab-detail-body-scroll > .lab-detail-footer { grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); }
 }
 
 /* Identificação completa da O.S. continua visível no desktop. */
@@ -1342,10 +1342,12 @@ html[data-sentico-theme="claro"] .lab-quote-editor .lab-quote-save-confirmation 
 .lab-modal.lab-modal-top > .lab-detail {
   display: flex;
   flex-direction: column;
-  max-height: 92dvh;
+  height: min(92dvh, calc(100dvh - 48px));
+  margin: 0 auto;
+  min-height: 0;
   overflow: hidden;
 }
-.lab-detail > :is(.lab-detail-header, .lab-detail-tabs, .lab-detail-footer) {
+.lab-detail > :is(.lab-detail-header, .lab-detail-tabs) {
   flex: 0 0 auto;
   position: relative;
   inset: auto;
@@ -1359,12 +1361,29 @@ html[data-sentico-theme="claro"] .lab-quote-editor .lab-quote-save-confirmation 
   scrollbar-gutter: stable;
 }
 @media (max-width: 760px) {
-  .lab-modal.lab-modal-top > .lab-detail { max-height: 100dvh; }
+  .lab-modal.lab-modal-top > .lab-detail { height: 100dvh; max-height: 100dvh; }
   .lab-detail > .lab-detail-header { max-height: 32dvh; overflow-y: auto; }
   .lab-detail > .lab-detail-tabs .lab-tab-button { min-height: 34px; }
 }
 @media (max-height: 650px) {
   .lab-detail > .lab-detail-header { max-height: 24dvh; overflow-y: auto; padding-block: 6px; }
   .lab-detail > .lab-detail-tabs { max-height: 30dvh; overflow-y: auto; padding-block: 4px; }
-  .lab-detail > .lab-detail-footer { padding-block: 5px; }
+  .lab-detail-body-scroll > .lab-detail-footer { padding-block: 5px; }
+}
+
+.lab-modal.lab-modal-top:has(> .lab-detail) {
+  align-items: center;
+  overflow: hidden;
+  grid-template-rows: minmax(0, 1fr);
+}
+.lab-detail > .lab-detail-body-scroll {
+  box-sizing: border-box;
+  min-width: 0;
+  flex: 1 1 0;
+  overflow-y: auto;
+}
+.lab-detail-body-scroll > .lab-detail-footer,
+.lab-detail-body-scroll .lab-quote-footer {
+  position: static;
+  inset: auto;
 }
