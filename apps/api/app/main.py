@@ -42,7 +42,7 @@ async def lifespan(app):
 
 app = FastAPI(
     lifespan=lifespan,
-    title="NEXUS API",
+    title="Sentico API",
     version="0.3.0",
     docs_url="/docs" if settings.app_env != "production" else None,
     redoc_url=None,

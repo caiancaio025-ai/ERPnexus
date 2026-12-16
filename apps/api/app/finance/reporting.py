@@ -202,7 +202,7 @@ def generate_finance_pdf(
         topMargin=12 * mm,
         bottomMargin=12 * mm,
         title=f"Relatório Financeiro - {company_label}",
-        author="NEXUS Enterprise",
+        author="Sentico",
     )
 
     styles = getSampleStyleSheet()
@@ -237,7 +237,7 @@ def generate_finance_pdf(
     insights = _executive_insights(summary, entries)
 
     story: list[object] = []
-    story.append(Paragraph("NEXUS ENTERPRISE - RELATÓRIO FINANCEIRO", title))
+    story.append(Paragraph("Sentico - RELATÓRIO FINANCEIRO", title))
     story.append(Paragraph(
         f"<b>{escape(company_label)}</b> &nbsp;&nbsp;|&nbsp;&nbsp; Período: {_period_label(summary)} &nbsp;&nbsp;|&nbsp;&nbsp; Base: {escape(_basis_label(summary))}",
         small,
@@ -484,7 +484,7 @@ def generate_finance_pdf(
     ]))
     story.append(entry_table)
     story.append(Spacer(1, 3 * mm))
-    story.append(Paragraph("Relatório gerado pelo NEXUS Enterprise. Valores refletem os filtros e a base de data informados no cabeçalho.", centered))
+    story.append(Paragraph("Relatório gerado pelo Sentico. Valores refletem os filtros e a base de data informados no cabeçalho.", centered))
 
     doc.build(story)
     return buffer.getvalue()
@@ -546,7 +546,7 @@ def generate_finance_xlsx(
     sheets: list[tuple[str, list[list[tuple[object, int] | object]], list[float]]] = []
 
     executive_rows: list[list[tuple[object, int] | object]] = [
-        [("NEXUS ENTERPRISE - ANÁLISE EXECUTIVA", 1)],
+        [("Sentico - ANÁLISE EXECUTIVA", 1)],
         [("Empresa", 2), company_label],
         [("Período", 2), _period_label(summary)],
         [("Base da data", 2), _basis_label(summary)],
@@ -578,7 +578,7 @@ def generate_finance_xlsx(
     sheets.append(("Executivo", executive_rows, [38, 20, 38, 20]))
 
     summary_rows: list[list[tuple[object, int] | object]] = [
-        [("NEXUS ENTERPRISE - RELATÓRIO FINANCEIRO", 1)],
+        [("Sentico - RELATÓRIO FINANCEIRO", 1)],
         [("Empresa", 2), company_label],
         [("Período", 2), _period_label(summary)],
         [("Base da data", 2), _basis_label(summary)],

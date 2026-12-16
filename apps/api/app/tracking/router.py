@@ -54,7 +54,7 @@ def _page(
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
-  <title>{escape(title)} · NEXUS</title>
+  <title>{escape(title)} · Sentico</title>
   <style>
     :root {{ color-scheme: dark; font-family: Inter, Arial, sans-serif; }}
     * {{ box-sizing: border-box; }}
@@ -81,7 +81,7 @@ def _page(
 </head>
 <body>
   <main>
-    <div class="brand">NEXUS · RASTREABILIDADE</div>
+    <div class="brand">Sentico · RASTREABILIDADE</div>
     {body}
     <footer>Consulta pública protegida por token. Nenhum dado técnico interno é exibido.</footer>
   </main>

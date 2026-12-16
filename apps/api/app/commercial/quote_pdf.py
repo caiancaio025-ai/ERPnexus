@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from io import BytesIO
 from typing import Any
 from xml.sax.saxutils import escape
@@ -97,7 +98,7 @@ def _footer(canvas: Canvas, doc: SimpleDocTemplate, *, display_number: str) -> N
     canvas.line(doc.leftMargin, 11 * mm, width - doc.rightMargin, 11 * mm)
     canvas.setFillColor(_MUTED)
     canvas.setFont("Helvetica", 7.2)
-    canvas.drawString(doc.leftMargin, 6.5 * mm, f"NEXUS ENTERPRISE · {display_number}")
+    canvas.drawString(doc.leftMargin, 6.5 * mm, f"Sentico · {display_number}")
     canvas.drawRightString(width - doc.rightMargin, 6.5 * mm, f"Página {doc.page}")
     canvas.restoreState()
 
@@ -119,7 +120,7 @@ def commercial_quote_pdf(
         topMargin=14 * mm,
         bottomMargin=17 * mm,
         title=f"{quote.quote_number}",
-        author="NEXUS Enterprise",
+        author="Sentico",
     )
 
     base = getSampleStyleSheet()
@@ -213,7 +214,7 @@ def commercial_quote_pdf(
     company_name = _company_name(company, quote.company_code)
 
     header_left = [
-        Paragraph("NEXUS ENTERPRISE", brand),
+        Paragraph("Sentico", brand),
         Spacer(1, 2),
         Paragraph(kind, doc_title),
         Spacer(1, 3),
@@ -372,10 +373,46 @@ def commercial_quote_pdf(
         story += [KeepTogether([terms_table]), Spacer(1, 7)]
 
     story.append(Paragraph(
-        "Este documento foi gerado eletronicamente pelo NEXUS Enterprise. Confirme as condições acima antes da aprovação.",
+        "Este documento foi gerado eletronicamente pelo Sentico. Confirme as condições acima antes da aprovação.",
         tiny,
     ))
 
     footer_cb = lambda canvas, current_doc: _footer(canvas, current_doc, display_number=display_number)
     doc.build(story, onFirstPage=footer_cb, onLaterPages=footer_cb)
     return buffer.getvalue()
+
+
+
+def branded_quote_copy(stored: bytes) -> bytes:
+    """Atualiza apenas a identificação do sistema na cópia de uma emissão antiga."""
+    legacy = re.compile(rb"nexus\s+enterp(?:ri|rei)se", re.IGNORECASE)
+    if not legacy.search(stored):
+        return stored
+
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import DecodedStreamObject
+
+    reader = PdfReader(BytesIO(stored))
+    author = (reader.metadata.author if reader.metadata else None) or ""
+    if not legacy.fullmatch(author.encode("utf-8")):
+        return stored
+    writer = PdfWriter(clone_from=reader)
+    writer.add_metadata({"/Author": "Sentico"})
+    for page in writer.pages:
+        stream = page.get_contents()
+        if stream is None:
+            continue
+        data = stream.get_data()
+        # Os PDFs comerciais foram gerados em Helvetica pelo ReportLab.
+        # Limita a troca ao título, rodapé e aviso de emissão do próprio ERP.
+        updated = re.sub(rb"(?<=\()" + legacy.pattern + rb"(?=\)| (?:\\267|\xb7))",
+                         b"Sentico", data, flags=re.IGNORECASE)
+        updated = re.sub(rb"(?<=gerado eletronicamente pelo )" + legacy.pattern + rb"(?=\.)",
+                         b"Sentico", updated, flags=re.IGNORECASE)
+        if data != updated:
+            replacement = DecodedStreamObject()
+            replacement.set_data(updated)
+            page.replace_contents(replacement)
+    result = BytesIO()
+    writer.write(result)
+    return result.getvalue()

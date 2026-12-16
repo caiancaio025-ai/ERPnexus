@@ -22,7 +22,7 @@ from app.commercial.models import (
     CommercialQuote,
     CommercialQuoteItem,
 )
-from app.commercial.quote_pdf import commercial_quote_pdf
+from app.commercial.quote_pdf import branded_quote_copy, commercial_quote_pdf
 from app.commercial.schemas import (
     CommercialAssetAreaOutput,
     CommercialAssetHistoryOutput,
@@ -628,7 +628,8 @@ async def quote_pdf(quote_id:int,user:CurrentUser,db:DbSession):
     if quote.issued_at and _quote_allowed(user):
         stored = await db.scalar(select(CommercialQuote.issued_pdf).where(CommercialQuote.id == quote_id))
         if stored:
-            return Response(stored, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{quote.quote_number}.pdf"'})
+            copy = await asyncio.to_thread(branded_quote_copy, stored)
+            return Response(copy, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{quote.quote_number}.pdf"'})
     items=list((await db.scalars(select(CommercialQuoteItem).where(CommercialQuoteItem.quote_id==quote.id).order_by(CommercialQuoteItem.sort_order))).all())
     pdf=await asyncio.to_thread(commercial_quote_pdf,quote=quote,company=company,customer=customer,items=items,show_values=_quote_allowed(user))
     return Response(content=pdf,media_type="application/pdf",headers={"Content-Disposition":f'inline; filename="{quote.quote_number}.pdf"'})

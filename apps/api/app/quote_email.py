@@ -262,7 +262,8 @@ def register(prefix, module, model):
             pdf = await grouped._stored_pdf(db, quote)
         elif model is CommercialQuote:
             pdf = (await commercial.quote_pdf(quote_id, user, db)).body
-            quote.issued_pdf = pdf
+            if not await db.scalar(select(CommercialQuote.issued_pdf.is_not(None)).where(CommercialQuote.id == quote_id)):
+                quote.issued_pdf = pdf
         else:
             pdf = (await lab.quote_pdf_endpoint(quote_id, True, user, db, layout=payload.layout)).body
             if payload.layout == "simple":

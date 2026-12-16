@@ -64,7 +64,7 @@ def test_tracking_page_escapes_untrusted_content() -> None:
     response = page("OS <script>", '<section class="card">ok</section>')
     body = _response_text(response)
 
-    assert "OS &lt;script&gt; · NEXUS" in body
+    assert "OS &lt;script&gt; · Sentico" in body
     assert "<title>OS <script>" not in body
     assert response.headers["cache-control"] == "no-store"
 
