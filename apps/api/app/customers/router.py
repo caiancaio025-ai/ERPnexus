@@ -501,7 +501,15 @@ async def preview_document(
         raise HTTPException(status_code=409, detail="Caminho de armazenamento inválido.") from exc
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Arquivo não encontrado no storage.")
-    return FileResponse(path, media_type=document.mime_type, filename=document.original_name)
+    return FileResponse(
+        path,
+        media_type=document.mime_type,
+        filename=document.original_name,
+        content_disposition_type="inline" if document.mime_type in {
+            "application/pdf", "image/jpeg", "image/png", "image/webp"
+        } else "attachment",
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
+    )
 
 
 @router.delete(
